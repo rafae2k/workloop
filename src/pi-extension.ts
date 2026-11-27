@@ -4,10 +4,23 @@
 // you or finishes. You talk to the agent to redirect or stop the run; approvals happen in a
 // dialog (or with /workloop-approve), never by the agent alone.
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
+import { Text } from "@earendil-works/pi-tui";
 import { Type } from "typebox";
 import { guardToolCall } from "./agents/guard.ts";
 import { availableModels, PiAgent } from "./agents/pi.ts";
 import { type ConversationUi, ProcessController } from "./conversation/controller.ts";
+
+/**
+ * Process tools show one line in the chat (ctrl+o expands): the widget above the input already shows
+ * the run, and the agent explains what matters. The full text still goes to the model.
+ */
+function compactResult(
+  result: { content: Array<{ type: string; text?: string }> },
+  options: { expanded: boolean },
+) {
+  const full = result.content.map((c) => c.text ?? "").join("\n");
+  return new Text(options.expanded ? full : (full.split("\n")[0] ?? "").slice(0, 120), 0, 0);
+}
 
 const text = (t: string) => ({ content: [{ type: "text" as const, text: t }], details: {} });
 
@@ -85,6 +98,7 @@ export default function workloopExtension(pi: ExtensionAPI): void {
   });
 
   pi.registerTool({
+    renderResult: compactResult,
     name: "process_start",
     label: "Start process",
     description:
@@ -103,6 +117,7 @@ export default function workloopExtension(pi: ExtensionAPI): void {
   });
 
   pi.registerTool({
+    renderResult: compactResult,
     name: "process_status",
     label: "Process status",
     description: "Show a run's steps and what is happening now, or the full output of one step.",
@@ -116,6 +131,7 @@ export default function workloopExtension(pi: ExtensionAPI): void {
   });
 
   pi.registerTool({
+    renderResult: compactResult,
     name: "process_message",
     label: "Message the run",
     description:
@@ -137,6 +153,7 @@ export default function workloopExtension(pi: ExtensionAPI): void {
   });
 
   pi.registerTool({
+    renderResult: compactResult,
     name: "process_decide",
     label: "Decide",
     description:
@@ -156,6 +173,7 @@ export default function workloopExtension(pi: ExtensionAPI): void {
   });
 
   pi.registerTool({
+    renderResult: compactResult,
     name: "agent_spawn",
     label: "Spawn agents",
     description:
@@ -173,6 +191,7 @@ export default function workloopExtension(pi: ExtensionAPI): void {
   });
 
   pi.registerTool({
+    renderResult: compactResult,
     name: "process_finish",
     label: "Certify or apply",
     description:
@@ -245,7 +264,8 @@ function uiFor(pi: ExtensionAPI, ctx: ExtensionContext): ConversationUi {
     status: (t) => ctx.ui.setStatus("workloop", t),
     post: (body, wake) =>
       pi.sendMessage(
-        { customType: "workloop", content: body, display: true },
+        // Hidden: it is for the agent, which then tells the user what matters in plain words.
+        { customType: "workloop", content: body, display: false },
         { triggerTurn: wake, deliverAs: "followUp" },
       ),
     confirm: (title, message) => (ctx.hasUI ? ctx.ui.confirm(title, message) : Promise.resolve(false)),

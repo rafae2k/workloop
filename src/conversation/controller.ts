@@ -19,7 +19,7 @@ import {
 import { listRuns, type RunState, runsDirFor, workloopHome } from "../engine/state.ts";
 import { checkModels, type LoadedConfig, loadConfig } from "../process/load.ts";
 import type { Config, ProcessDef } from "../process/spec.ts";
-import { applyPatch, repoRoot } from "../workspace/git.ts";
+import { applyPatch, patch, repoRoot, treeHash } from "../workspace/git.ts";
 
 export interface ConversationUi {
   /** Lines shown above the input box; undefined clears them. */
@@ -356,6 +356,12 @@ export class ProcessController {
         text += `\nBranch: ${state.final.branch} (commits on ${state.baseCommit.slice(0, 10)}; not pushed). The user can merge it or open a PR.`;
       text += "\nTell the user in a few lines what changed; offer process_apply.";
     }
+    if (state.status === "paused" && state.pause?.kind === "approval") {
+      const diff = await treeHash(state.worktree)
+        .then((tree) => patch(state.worktree, state.baseCommit, tree))
+        .catch(() => "");
+      if (diff) text += `\nChanges so far:\n\`\`\`diff\n${truncate(diff, 6000)}\n\`\`\``;
+    }
     this.options.ui()?.post(text, true);
   }
 
@@ -417,7 +423,7 @@ export function describeConfig(config: Config, runs: RunState[]): string {
     "How to work:",
     "- When the user asks for work that fits a process, pick the process, say which one in one line, and call process_start with the task in the user's words plus the context they gave. Do not do that work yourself: file changes from this conversation are blocked unless the user runs /workloop-direct.",
     "- While a run works, keep talking. Show progress with process_status when asked. Pass the user's instructions to the running agents with process_message: mode note (next attempt), redirect (interrupt the agent now and retry with it), stop (pause), resume.",
-    "- When a [workloop] message says a run paused, explain in a few short lines what the user must decide (show the key parts of the step output), then wait for the user. Offer the choices as distinct options ('approve the result' or 'send it back with this instruction'); if the user's reply could mean either, ask again instead of guessing. Call process_decide with what they said; they confirm in a dialog. Never decide or approve for the user.",
+    "- A [workloop] message is hidden from the user and already holds the step output and the diff: do not call process_status for it. When it says a run paused, explain in a few short lines what the user must decide (show the key parts of the step output), then wait for the user. Offer the choices as distinct options ('approve the result' or 'send it back with this instruction'); if the user's reply could mean either, ask again instead of guessing. Call process_decide with what they said; they confirm in a dialog. Never decide or approve for the user.",
     "- When a run finishes, summarize what changed and the checks in a few lines, and offer process_apply.",
     "- If no process fits, say so, then either do it directly or offer to add a process (skill: workloop).",
     active.length

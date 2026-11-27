@@ -86,6 +86,11 @@ describe("conversation: a chat session drives processes", () => {
     ui.confirmAnswer = true;
     assert.match(await controller.decide("approve", undefined, undefined), /Approved "design"/);
     assert.equal((await controller.settled()).pause?.step, "review");
+    assert.match(
+      ui.posts.at(-1)?.text ?? "",
+      /Waiting for the user to approve "review"[\s\S]*Changes so far:\n```diff[\s\S]*\+  return a \+ b;/,
+      "the pause message carries the diff, so the chat agent needs no extra status call",
+    );
     await controller.humanDecision("approve");
     const done = await controller.settled();
     assert.equal(done.status, "done");
