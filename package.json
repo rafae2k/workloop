@@ -1,0 +1,52 @@
+{
+  "name": "workloop",
+  "version": "0.1.0",
+  "description": "Define agent processes as data; the code enforces them and certifies every run.",
+  "license": "Apache-2.0",
+  "type": "module",
+  "bin": {
+    "workloop": "./bin/workloop.js"
+  },
+  "keywords": [
+    "pi-package",
+    "agents",
+    "harness",
+    "workflow"
+  ],
+  "engines": {
+    "node": ">=22.18"
+  },
+  "pi": {
+    "extensions": [
+      "./src/pi-extension.ts"
+    ],
+    "skills": [
+      "./skills"
+    ]
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "node --test 'test/**/*.test.ts'",
+    "format": "prettier --check .",
+    "check": "npm run format && npm run typecheck && npm test"
+  },
+  "dependencies": {
+    "yaml": "^2.9.1"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.11",
+    "prettier": "^3.10.1",
+    "typescript": "^7.0.2",
+    "@earendil-works/pi-coding-agent": "^1.6.1",
+    "typebox": "^1.4.7"
+  },
+  "peerDependencies": {
+    "@earendil-works/pi-coding-agent": "*",
+    "typebox": "*"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/rafae2k/workloop.git"
+  },
+  "homepage": "https://github.com/rafae2k/workloop"
+}

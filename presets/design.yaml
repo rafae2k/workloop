@@ -1,0 +1,107 @@
+# workloop process for UI/design work. Visual taste has no automatic check: you approve the
+# direction before building and the result at the end. Everything else is checked by code.
+version: 1
+
+pi:
+  extensions: []
+
+budget:
+  agentCalls: 40
+  minutes: 120
+  backtracks: 4
+
+workspace:
+  setup: [{{setup}}]
+
+rules:
+  verify:
+    run: "{{verify}}"
+    message: Typecheck, lint and tests must pass.
+  # Add a visual check, e.g. a Playwright script that screenshots the pages at 375px and 1440px
+  # into an ignored folder and fails on console errors:
+  # visual: { run: "node scripts/screenshots.mjs", message: "Pages must render without console errors." }
+
+agents:
+  designer:
+    model: {{model}}
+    thinking: high
+    tools: [read, grep, find, ls, bash]
+    instructions: |
+      Ground the direction in what exists: the design system's tokens and components, the screens
+      around this one, and references a designer would cite. Every reference needs a source
+      (file path, component name, or URL) and the specific thing to take from it.
+  builder:
+    model: {{model}}
+    thinking: medium
+    tools: [read, grep, find, ls, bash, edit, write]
+    instructions: |
+      Put a Conventional Commit message for your change in `commit`: workloop commits it on the run branch,
+      and the repository's git hooks must accept it.
+      Build with the existing design system components and tokens only. No one-off colors, spacing
+      or new primitive components unless the approved proposal says so. Keep diffs small.
+      If the design system cannot express the proposal, return_to_step with the evidence.
+  reviewer:
+    model: {{model}}
+    thinking: high
+    tools: [read, grep, find, ls, bash]
+    instructions: |
+      Check the change against the approved proposal and the design system. A finding needs file, line
+      and a command that fails because of it. Taste opinions go in notes, not findings.
+
+processes:
+  design:
+    description: Brief, references, proposal (you approve), build per component, review (you approve).
+    steps:
+      - id: brief
+        agent: designer
+        readOnly: true
+        goal: State the problem, the users, the constraints and what exists in the codebase today.
+        output:
+          problem: string
+          users: string
+          constraints: "string[]"
+          existing: { list: { id: string, claim: string, source: string } }
+      - id: references
+        agent: designer
+        readOnly: true
+        needs: [brief]
+        goal: Collect references (design system parts, similar screens, external examples) and what to take from each.
+        output:
+          references: { list: { id: string, source: string, takeaway: string } }
+      - id: proposal
+        agent: designer
+        readOnly: true
+        needs: [brief, references]
+        approval: true
+        goal: Compare two or three directions against the constraints, choose one, and split it into components to build.
+        output:
+          options: { list: { id: string, idea: string, tradeoff: string } }
+          chosen: string
+          because: string
+          tasks: { list: { id: string, goal: string, files: "string[]", done: "string[]" } }
+      - id: build
+        agent: builder
+        needs: [brief, proposal]
+        forEach: proposal.tasks
+        canReturnTo: [references, proposal]
+        maxAttempts: 4
+        goal: Build the work item with the design system.
+        output:
+          summary: string
+          commit: string? # Conventional Commit message for this change, e.g. "fix(cart): count items without qty as 1"
+        checks:
+          - use: verify
+          - builtin: no-new-markdown
+          - builtin: max-diff-lines
+            limit: 500
+      - id: review
+        agent: reviewer
+        readOnly: true
+        needs: [proposal]
+        approval: true
+        review: { fixStep: build, maxRounds: 2 }
+        goal: Review the change (git diff HEAD) against the proposal and the design system.
+        output:
+          findings: { list: { file: string, line: number, problem: string, command: string } }
+
+defaultProcess: design

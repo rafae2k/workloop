@@ -1,0 +1,187 @@
+# workloop process for a large pnpm monorepo with vitest.
+# Copy to .workloop/process.yaml in the repo, commit it, then: workloop validate.
+# When the full test suite is slow or has known flaky tests, per-task checks run only the tests
+# related to the change; a rule that fails at the base commit would block every run.
+version: 1
+
+pi:
+  extensions: [] # e.g. a Pi extension that provides your model's provider
+
+budget:
+  agentCalls: 40
+  minutes: 120
+  backtracks: 4
+
+workspace:
+  setup: ["pnpm install --frozen-lockfile --prefer-offline"]
+  # Optional: for repos whose git hooks only allow worktrees inside the repo (keep it gitignored).
+  worktreeDir: .claude/worktrees
+
+rules:
+  related-tests:
+    # Tests affected by the uncommitted change in the worktree, including new test files (~10s).
+    run: "pnpm vitest run --changed HEAD --passWithNoTests"
+    timeoutSec: 900
+    message: Fix the code, not the tests. Do not skip, delete or weaken tests.
+  typecheck:
+    run: "pnpm typecheck"
+    timeoutSec: 900
+  lint:
+    run: "pnpm lint"
+    timeoutSec: 900
+
+agents:
+  researcher:
+    model: anthropic/claude-opus-5-5
+    thinking: high
+    tools: [read, grep, find, ls, bash]
+    instructions: |
+      Establish facts before anyone designs: the code involved, the patterns it must follow (AGENTS.md is
+      loaded for you), the database tables and API routes it touches, and how similar features were built here.
+      Every fact needs a source a reviewer can open: file:line, or a command and its output.
+      Read-only: never write to databases, call deploy scripts, or hit production endpoints.
+  architect:
+    model: anthropic/claude-opus-5-5
+    thinking: high
+    tools: [read, grep, find, ls]
+    instructions: |
+      Design the smallest change that solves the task with the patterns the facts show. Decisions cite facts.
+      No new abstractions, screens, settings or docs nobody asked for. Split into small tasks; each task's
+      `done` lists shell commands that exit 0 only when it is done, e.g.
+      "pnpm vitest run packages/api/src/orders/comments.test.ts".
+  builder:
+    model: anthropic/claude-opus-5-5
+    thinking: medium
+    tools: [read, grep, find, ls, bash, edit, write]
+    instructions: |
+      Implement exactly the work item, test first. Follow AGENTS.md and the surrounding code.
+      Put a Conventional Commit message for your change in `commit`: workloop commits it on the run branch,
+      and the repository's git hooks must accept it.
+      Keep diffs small; no unrelated refactors, no docs, no sprint files.
+      Never run deploys, migrations against remote databases, or anything that writes outside this worktree.
+      If the code contradicts a fact or decision you were given, return_to_step with the evidence.
+  reviewer:
+    model: anthropic/claude-opus-5-5
+    thinking: high
+    tools: [read, grep, find, ls, bash]
+    instructions: |
+      Review the change (git diff HEAD) against the task, the design and AGENTS.md. Report only problems that
+      cause wrong behavior or break a rule. Each finding needs file, line and a shell command that FAILS because
+      of it (e.g. a vitest file you wrote under /tmp, or an existing test). Opinions are not findings.
+
+processes:
+  dev:
+    description: Research, design (you approve), build each task with checks, independent review (you approve).
+    steps:
+      - id: research
+        agent: researcher
+        readOnly: true
+        goal: Find the facts the design will depend on.
+        output:
+          facts: { list: { id: string, claim: string, source: string } }
+      - id: design
+        agent: architect
+        readOnly: true
+        needs: [research]
+        approval: true
+        goal: Decide how to solve the task and split it into small, independently checkable tasks.
+        output:
+          decisions: { list: { id: string, choice: string, because: string, facts: "string[]" } }
+          tasks: { list: { id: string, goal: string, files: "string[]", done: "string[]" } }
+      - id: build
+        agent: builder
+        needs: [research, design]
+        forEach: design.tasks
+        canReturnTo: [research, design]
+        maxAttempts: 4
+        goal: Implement the work item so its done commands and the rules pass.
+        output:
+          summary: string
+          commit: string? # Conventional Commit message for this change, e.g. "fix(cart): count items without qty as 1"
+        checks:
+          - use: related-tests
+          - use: typecheck
+          - builtin: no-new-markdown
+          - builtin: assertions-not-decrease
+          - builtin: max-diff-lines
+            limit: 400
+      - id: review
+        agent: reviewer
+        readOnly: true
+        needs: [design]
+        approval: true
+        review: { fixStep: build, maxRounds: 2 }
+        goal: Review the full change (git diff HEAD) against the task and the design.
+        output:
+          findings: { list: { file: string, line: number, problem: string, command: string } }
+        checks:
+          - use: lint
+
+  bugfix:
+    description: Reproduce with a failing test first, fix the root cause, review (you approve).
+    steps:
+      - id: reproduce
+        agent: builder
+        goal: Write a test that reproduces the bug. Do not fix it yet. Submit the command that runs only that test.
+        output:
+          command: string
+          cause: string
+        checks:
+          - runOutput: reproduce.command
+            expect: fail
+            message: The test must fail before the fix, or it does not reproduce the bug.
+      - id: fix
+        agent: builder
+        needs: [reproduce]
+        canReturnTo: [reproduce]
+        maxAttempts: 4
+        goal: Fix the root cause, not the symptom. Do not edit the reproducing test.
+        output:
+          summary: string
+          commit: string? # Conventional Commit message for this change, e.g. "fix(cart): count items without qty as 1"
+        checks:
+          - runOutput: reproduce.command
+          - use: related-tests
+          - use: typecheck
+          - builtin: no-new-markdown
+          - builtin: assertions-not-decrease
+          - builtin: max-diff-lines
+            limit: 300
+      - id: review
+        agent: reviewer
+        readOnly: true
+        needs: [reproduce]
+        approval: true
+        review: { fixStep: fix, maxRounds: 2 }
+        goal: Review the fix (git diff HEAD). Is it the root cause or a patch over the symptom?
+        output:
+          findings: { list: { file: string, line: number, problem: string, command: string } }
+
+  test-coverage:
+    description: Add tests only; production code provably untouched.
+    steps:
+      - id: write-tests
+        agent: builder
+        maxAttempts: 4
+        goal: Add focused unit tests for the code named in the task. Test behavior, not implementation details.
+        output:
+          tested: "string[]"
+          command: string
+          commit: string? # Conventional Commit message, e.g. "test(shared): cover erpOrderUrl edge cases"
+        checks:
+          - runOutput: write-tests.command
+          - use: related-tests
+          - use: typecheck
+          - builtin: allowed-paths
+            paths: ["**/*.test.ts"]
+            message: This process only adds or changes test files.
+      - id: review
+        agent: reviewer
+        readOnly: true
+        approval: true
+        review: { fixStep: write-tests, maxRounds: 1 }
+        goal: Do the new tests check real behavior and would they catch a regression? Any test that passes trivially is a finding.
+        output:
+          findings: { list: { file: string, line: number, problem: string, command: string } }
+
+defaultProcess: dev

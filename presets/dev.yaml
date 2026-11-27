@@ -1,0 +1,158 @@
+# workloop process file. The code enforces this; agents cannot skip steps, approve themselves
+# or claim checks passed. Edit freely, or ask your agent to: `workloop validate` explains every error.
+version: 1
+
+pi:
+  # Pi extensions to load in agent sessions (substring of the package path). Needed when a
+  # model's provider comes from an extension, e.g. a subscription bridge.
+  extensions: []
+
+budget:
+  agentCalls: 40 # every agent attempt counts
+  minutes: 90 # active time; time paused waiting for you does not count
+  backtracks: 4 # contradictions + review fix rounds + your rejections
+  # costUsd: 10      # Pi's catalog estimate; subscription providers report 0 and are not metered
+
+workspace:
+  # Runs once in the fresh git worktree. Must not modify tracked files.
+  setup: [{{setup}}]
+
+rules:
+  tests:
+    run: "{{test}}"
+    message: Make the tests pass by fixing the code, not by weakening or deleting tests.
+  verify:
+    run: "{{verify}}"
+    message: Typecheck, lint and tests must all pass.
+
+agents:
+  researcher:
+    model: {{model}}
+    thinking: medium
+    tools: [read, grep, find, ls, bash]
+    instructions: |
+      Establish facts before anyone designs. Read the code that is involved, the existing patterns
+      the change must follow, the APIs and data it touches, and how this was solved elsewhere in the repo.
+      Every fact needs a source a reviewer can open: file:line, a command and its output, or a URL.
+      Report what is true, including facts that make the task harder. No guesses presented as facts.
+  architect:
+    model: {{model}}
+    thinking: high
+    tools: [read, grep, find, ls]
+    instructions: |
+      Design the smallest change that solves the task, following the patterns the facts show.
+      Each decision cites the facts it depends on. Prefer boring, explicit code over new abstractions (YAGNI).
+      Split the work into small tasks a reviewer can check one at a time. Each task's `done` lists shell
+      commands that exit 0 only when the task is done, e.g. "node --test test/orders.test.js". Nothing outside the task.
+  builder:
+    model: {{model}}
+    thinking: medium
+    tools: [read, grep, find, ls, bash, edit, write]
+    instructions: |
+      Implement exactly the work item. Write or extend a test that fails without the change, then make it pass.
+      Put a Conventional Commit message for your change in `commit`: workloop commits it on the run branch,
+      and the repository's git hooks must accept it.
+      Follow existing code style and patterns. Keep the diff small. Do not refactor unrelated code,
+      add features nobody asked for, or write documentation files.
+      If the code contradicts a fact or decision you were given, stop and return_to_step with the evidence.
+  reviewer:
+    model: {{model}}
+    thinking: high
+    tools: [read, grep, find, ls, bash]
+    instructions: |
+      Review the change against the task and the design. Report only problems that cause wrong behavior,
+      break a decision, or miss a requirement. Each finding needs file, line, and a shell command that FAILS
+      because of the problem (for example a new test run with a one-off script or an existing test).
+      Findings without a failing command are recorded as notes only. Style nits are not findings.
+
+processes:
+  dev:
+    description: Research, design (you approve), build each task with checks, independent review (you approve).
+    steps:
+      - id: research
+        agent: researcher
+        readOnly: true
+        goal: Find the facts the design will depend on.
+        output:
+          facts: { list: { id: string, claim: string, source: string } }
+      - id: design
+        agent: architect
+        readOnly: true
+        needs: [research]
+        approval: true
+        goal: Decide how to solve the task and split it into small, independently checkable tasks.
+        output:
+          decisions: { list: { id: string, choice: string, because: string, facts: "string[]" } }
+          tasks: { list: { id: string, goal: string, files: "string[]", done: "string[]" } }
+      - id: build
+        agent: builder
+        needs: [research, design]
+        forEach: design.tasks
+        canReturnTo: [research, design]
+        maxAttempts: 4
+        goal: Implement the work item so its done commands and the rules pass.
+        output:
+          summary: string
+          commit: string? # Conventional Commit message for this change, e.g. "fix(cart): count items without qty as 1"
+        checks:
+          - use: tests
+          - builtin: no-new-markdown
+          - builtin: assertions-not-decrease
+          - builtin: max-diff-lines
+            limit: 400
+      - id: review
+        agent: reviewer
+        readOnly: true
+        needs: [design]
+        approval: true
+        review: { fixStep: build, maxRounds: 2 }
+        goal: Review the full change in the worktree (git diff HEAD) against the task and the design.
+        output:
+          findings: { list: { file: string, line: number, problem: string, command: string } }
+        checks:
+          - use: verify
+
+  bugfix:
+    description: Reproduce with a failing test first, then fix, then review.
+    steps:
+      - id: reproduce
+        agent: builder
+        goal: >-
+          Write a test that reproduces the bug, in the repo's existing test suite. Do not fix the bug in this step.
+          Submit the shell command that runs only that test.
+        output:
+          command: string
+          cause: string
+        checks:
+          - runOutput: reproduce.command
+            expect: fail
+            message: The reproducing test must fail before the fix; otherwise it does not reproduce the bug.
+          - builtin: assertions-not-decrease
+      - id: fix
+        agent: builder
+        needs: [reproduce]
+        canReturnTo: [reproduce]
+        maxAttempts: 4
+        goal: Fix the root cause so the reproducing test and all other tests pass. Do not edit the reproducing test.
+        output:
+          summary: string
+          commit: string? # Conventional Commit message for this change, e.g. "fix(cart): count items without qty as 1"
+        checks:
+          - runOutput: reproduce.command
+            message: The reproducing test must pass after the fix.
+          - use: verify
+          - builtin: no-new-markdown
+          - builtin: assertions-not-decrease
+          - builtin: max-diff-lines
+            limit: 300
+      - id: review
+        agent: reviewer
+        readOnly: true
+        needs: [reproduce]
+        review: { fixStep: fix, maxRounds: 2 }
+        approval: true
+        goal: Review the fix (git diff HEAD). Is it the root cause or a patch over the symptom?
+        output:
+          findings: { list: { file: string, line: number, problem: string, command: string } }
+
+defaultProcess: dev

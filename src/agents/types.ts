@@ -1,0 +1,44 @@
+import type { Agent, OutputSpec } from "../process/spec.ts";
+
+export interface AgentRequest {
+  runId: string;
+  stepId: string;
+  itemId?: string;
+  agentName: string;
+  agent: Agent;
+  cwd: string;
+  /** Appended to the agent's system prompt: its instructions plus the step contract. */
+  system: string;
+  prompt: string;
+  output: OutputSpec;
+  /** Earlier steps this step may send the run back to. Empty means no return tool. */
+  returnTargets: string[];
+  logFile: string;
+  /** Aborting it stops the agent; the runner then returns { kind: "interrupted" }. */
+  signal?: AbortSignal;
+  /** Called with a short line for each tool the agent starts (live progress). */
+  onActivity?: (line: string) => void;
+}
+
+export type AgentOutcome =
+  | { kind: "submit"; output: Record<string, unknown> }
+  | { kind: "return"; to: string; reason: string; evidence: string }
+  | { kind: "ask"; question: string }
+  | { kind: "none"; text: string }
+  | { kind: "error"; message: string }
+  | { kind: "interrupted" };
+
+export interface AgentUsage {
+  tokens: number;
+  costUsd: number;
+  /** False when the provider reported zero cost (e.g. a subscription bridge); cost budgets cannot meter it. */
+  metered: boolean;
+}
+
+export type AgentResult = AgentOutcome & { usage: AgentUsage; model: string; ms: number };
+
+/** The only thing the engine knows about agents. Pi and the scripted fake both implement it. */
+export interface AgentRunner {
+  readonly kind: "pi" | "fake";
+  run(request: AgentRequest): Promise<AgentResult>;
+}

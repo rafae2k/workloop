@@ -1,0 +1,79 @@
+# workloop process for data questions. The answer is accepted only when an independent agent,
+# who never sees the first agent's queries, derives the same number.
+version: 1
+
+pi:
+  extensions: []
+
+budget:
+  agentCalls: 25
+  minutes: 60
+  backtracks: 3
+
+workspace:
+  setup: [{{setup}}]
+
+agents:
+  analyst:
+    model: {{model}}
+    thinking: high
+    tools: [read, grep, find, ls, bash]
+    instructions: |
+      Answer with data you actually queried. Define the metric, population and period before querying.
+      Record every query and its raw result. Read-only: never write to a database or external system.
+  auditor:
+    model: {{model}}
+    thinking: high
+    tools: [read, grep, find, ls, bash]
+    instructions: |
+      Derive the answer independently from the metric definition, with your own queries.
+      Do not look for or reuse another analyst's queries. Read-only.
+
+processes:
+  analytics:
+    description: Frame the question (you approve), query, independent re-derivation must match, you approve the answer.
+    steps:
+      - id: frame
+        agent: analyst
+        readOnly: true
+        approval: true
+        goal: Turn the task into a precise metric definition, population, period and the decision it informs. Find the data sources.
+        output:
+          metric: string
+          population: string
+          period: string
+          decision: string
+          sources: { list: { id: string, source: string, note: string } }
+      - id: query
+        agent: analyst
+        readOnly: true
+        needs: [frame]
+        canReturnTo: [frame]
+        goal: Compute the answer. Round the final value to 2 decimals.
+        output:
+          queries: { list: { id: string, command: string, result: string } }
+          answer: number
+          caveats: "string[]"
+      - id: audit
+        agent: auditor
+        readOnly: true
+        needs: [frame]
+        canReturnTo: [query]
+        goal: Compute the same metric independently. Round the final value to 2 decimals.
+        output:
+          queries: { list: { id: string, command: string, result: string } }
+          answer: number
+        checks:
+          - equal: [query.answer, audit.answer]
+            message: The independent derivation disagrees. Find out which one is wrong.
+      - id: answer
+        agent: analyst
+        readOnly: true
+        needs: [frame, query, audit]
+        approval: true
+        goal: State the answer in one sentence for the person deciding, with the caveats that change the decision.
+        output:
+          answer: string
+          caveats: "string[]"
+
+defaultProcess: analytics
