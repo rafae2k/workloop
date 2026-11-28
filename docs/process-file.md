@@ -1,0 +1,146 @@
+# The process file
+
+`workloop.yaml` sits at the root of the repository, next to `package.json` or `tsconfig.json`, and is
+committed with the code. Everyone who opens Pi in the repository gets the same processes.
+(`.workloop/process.yaml` is still read when `workloop.yaml` does not exist.)
+
+You rarely write it by hand. In Pi, ask: _"set up a workloop process for this repo"_ or _"make the
+review step stricter"_. The agent edits the file and validates it. Validation names the exact field of
+every error and the valid options:
+
+```text
+✗ processes.dev.steps[2].checks[0].use: unknown rule "lint". Defined rules: tests, typecheck
+✗ agents.builder.model: "anthropic/claude-sonet-5-5" is not available. Models for anthropic: …
+```
+
+## The whole file at a glance
+
+```yaml
+version: 1
+pi: { extensions: [] } # Pi extensions that agent sessions load (e.g. one that provides your model)
+budget: { backtracks: 4 } # see Budget
+workspace: { setup: ["npm ci"] } # see Workspace
+rules: { tests: { run: "npm test" } } # reusable checks
+agents: { builder: { model: openai/gpt-5.5 } } # who does the work
+processes: { bugfix: { steps: [] } } # what happens, in order
+defaultProcess: bugfix # optional; used when a task does not name a process
+```
+
+## Agents
+
+```yaml
+agents:
+  builder:
+    model: anthropic/claude-sonnet-5-5 # provider/id, as in `pi --list-models`
+    thinking: medium # off | minimal | low | medium | high | xhigh (default medium)
+    tools: [read, grep, find, ls, bash, edit, write] # Pi tools this agent may use
+    skills: [] # Pi skills to load for this agent, by name
+    instructions: | # its role, in a few lines
+      Implement exactly the work item, test first. Keep the diff small.
+```
+
+Each agent session starts clean: it does not see your conversation, your other extensions or MCP
+servers. It does read the repository's `AGENTS.md`. Agents without `edit` and `write` can still change
+files through `bash`; mark such steps `readOnly: true` and workloop reverts any change.
+
+## Steps
+
+```yaml
+processes:
+  dev:
+    description: Research, design (you approve), build each task, review.
+    steps:
+      - id: build # lowercase-with-dashes
+        agent: builder
+        goal: Implement the work item so its done commands and the rules pass.
+        needs: [research, design] # earlier steps whose output this step receives
+        output: # what the agent must submit; validated
+          summary: string
+          commit: string
+        checks: [{ use: tests }] # all must pass after the agent submits; see docs/checks.md
+        forEach: design.tasks # run once per item of an earlier list output
+        canReturnTo: [research, design] # earlier steps this one may reopen with evidence
+        maxAttempts: 4 # default 3
+        readOnly: false # true: file changes are reverted and the attempt fails
+        commit: true # false: leave the changes for the next step's commit
+        approval: false # true: pause for you after this step
+        review: { fixStep: build, maxRounds: 2 } # only on review steps; see below
+```
+
+| Field         | Meaning                                                                                     |
+| ------------- | ------------------------------------------------------------------------------------------- |
+| `needs`       | The step's prompt includes these steps' outputs. Only earlier steps.                        |
+| `output`      | The shape of `submit`. The agent cannot finish without matching it.                         |
+| `forEach`     | One pass per item. Items need `id` and `goal`; an optional `done: [commands]` adds checks.  |
+| `canReturnTo` | Gives the agent `return_to_step`. Each use counts against `budget.backtracks`.              |
+| `readOnly`    | Research and review steps. A change is reverted and the attempt fails.                      |
+| `commit`      | `false` on a step whose changes should not be committed alone, like a failing reproduction. |
+| `approval`    | The run pauses after this step until you approve or send it back.                           |
+| `review`      | Marks a review step. Proven findings go back to `fixStep`, at most `maxRounds` times.       |
+
+A review step must be `readOnly: true` and declare
+`findings: { list: { file: string, line: number, problem: string, command: string } }`. A finding counts
+only when its `command` fails in the worktree.
+
+### Output types
+
+```yaml
+output:
+  summary: string
+  lines: number
+  ok: boolean
+  files: "string[]"
+  note: string? # ? makes a field optional
+  tasks: { list: { id: string, goal: string, done: "string[]" } } # a list of objects
+```
+
+`commit: string` is special: when the step's checks pass, it becomes the commit message.
+
+## Rules
+
+Rules are named checks that steps reference with `use`, so a command is written once:
+
+```yaml
+rules:
+  tests:
+    run: "npm test"
+    message: Fix the code, not the tests. # shown to the agent when it fails
+    timeoutSec: 600 # default 600
+    expect: pass # or fail
+```
+
+## Workspace
+
+```yaml
+workspace:
+  setup: ["pnpm install --frozen-lockfile"] # once per run, in the worktree; must not change tracked files
+  worktreeDir: .claude/worktrees # optional: put worktrees inside the repo (for hooks that require it)
+  commits: true # default: commit each verified step on branch workloop/<run>
+  commitMessage: "chore(workloop): {goal}" # used when the output has no commit; {goal} {step} {item} {run}
+```
+
+With `commits: false`, the run works on a detached worktree and the result is only `final.patch`.
+
+## Budget
+
+```yaml
+budget:
+  backtracks: 4 # default 4: returns to an earlier step, review rounds and your rejections
+  minutes: 240 # optional: active minutes; time paused waiting for you does not count
+  agentCalls: 100 # optional: agent attempts
+  tokens: 2000000 # optional
+  costUsd: 20 # optional: Pi's catalog estimate; subscriptions report 0 and are not metered
+```
+
+Only `backtracks` has a default. Without the optional limits a run can work all night; attempts, review
+rounds and backtracks still stop a run that keeps failing.
+
+## Pi
+
+```yaml
+pi:
+  extensions: ["pi-claude-bridge"] # Pi extensions agent sessions load, matched by package path
+```
+
+Needed only when a model's provider comes from a Pi extension and is not already registered in your
+Pi session.

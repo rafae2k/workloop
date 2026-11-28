@@ -5,7 +5,6 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/rafae2k/workloop/actions/workflows/check.yml"><img alt="check" src="https://github.com/rafae2k/workloop/actions/workflows/check.yml/badge.svg"></a>
   <a href="LICENSE"><img alt="license" src="https://img.shields.io/badge/license-Apache--2.0-blue"></a>
   <a href="https://pi.dev"><img alt="Pi package" src="https://img.shields.io/badge/Pi-package-6f42c1"></a>
 </p>
