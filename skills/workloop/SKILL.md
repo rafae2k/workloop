@@ -25,7 +25,7 @@ to start runs; you never approve on the user's behalf.
 ```yaml
 version: 1
 pi: { extensions: [pi-claude-bridge] } # Pi extensions to load (needed for extension providers)
-budget: { agentCalls: 40, minutes: 90, backtracks: 4, costUsd: 10 } # costUsd/tokens optional
+budget: { backtracks: 4 } # optional limits: agentCalls, minutes (active), costUsd, tokens; none by default so runs can go overnight
 workspace:
   setup: ["pnpm install --frozen-lockfile --prefer-offline"] # must not modify tracked files
   worktreeDir: .claude/worktrees # optional; for repos whose git hooks only allow worktrees inside the repo

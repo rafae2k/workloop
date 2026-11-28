@@ -8,8 +8,6 @@ pi:
   extensions: [] # e.g. a Pi extension that provides your model's provider
 
 budget:
-  agentCalls: 40
-  minutes: 120
   backtracks: 4
 
 workspace:

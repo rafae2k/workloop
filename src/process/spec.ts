@@ -65,9 +65,11 @@ export interface Agent {
   instructions: string;
 }
 
+/** Every limit is optional: a run can work all night. Loops stay bounded by maxAttempts, review rounds and backtracks. */
 export interface Budget {
-  agentCalls: number;
-  minutes: number;
+  agentCalls?: number;
+  /** Active minutes; time paused waiting for the user does not count. */
+  minutes?: number;
   /** Estimated by Pi's model catalog. Providers that report 0 (subscriptions) are not metered. */
   costUsd?: number;
   tokens?: number;
@@ -494,8 +496,9 @@ export function parseConfig(raw: unknown): Config {
     version: 1,
     pi: { extensions: r.strList(pi.extensions, "pi.extensions") },
     budget: {
-      agentCalls: r.num(budgetRaw.agentCalls, "budget.agentCalls", 40),
-      minutes: r.num(budgetRaw.minutes, "budget.minutes", 90),
+      agentCalls:
+        budgetRaw.agentCalls === undefined ? undefined : r.num(budgetRaw.agentCalls, "budget.agentCalls"),
+      minutes: budgetRaw.minutes === undefined ? undefined : r.num(budgetRaw.minutes, "budget.minutes"),
       costUsd: budgetRaw.costUsd === undefined ? undefined : r.num(budgetRaw.costUsd, "budget.costUsd"),
       tokens: budgetRaw.tokens === undefined ? undefined : r.num(budgetRaw.tokens, "budget.tokens"),
       backtracks: r.num(budgetRaw.backtracks, "budget.backtracks", 4),

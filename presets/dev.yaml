@@ -8,8 +8,6 @@ pi:
   extensions: []
 
 budget:
-  agentCalls: 40 # every agent attempt counts
-  minutes: 90 # active time; time paused waiting for you does not count
   backtracks: 4 # contradictions + review fix rounds + your rejections
   # costUsd: 10      # Pi's catalog estimate; subscription providers report 0 and are not metered
 

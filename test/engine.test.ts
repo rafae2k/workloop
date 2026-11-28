@@ -493,6 +493,17 @@ describe("budgets block with a one-line reason", () => {
     await ctx.drive();
     assert.match(ctx.run.state.blockReason ?? "", /^time budget exhausted/);
   });
+
+  test("no limits by default: an overnight run is not stopped by time or call count", async () => {
+    const ctx = await start(DEV_PROCESS.replace("agentCalls: 30, minutes: 30, ", ""), happyScript());
+    assert.equal(ctx.d.config.budget.minutes, undefined);
+    assert.equal(ctx.d.config.budget.agentCalls, undefined);
+    ctx.run.state.usage.activeMs = 10 * 60 * 60_000;
+    ctx.run.state.usage.agentCalls = 500;
+    await ctx.drive();
+    await approveAll(ctx);
+    assert.equal(ctx.run.state.status, "done", ctx.run.state.blockReason);
+  });
 });
 
 describe("certification detects tampering", () => {

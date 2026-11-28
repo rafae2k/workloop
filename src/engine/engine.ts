@@ -168,9 +168,9 @@ async function block(run: Run, reason: string): Promise<void> {
 function budgetProblem(config: Config, state: RunState): string | undefined {
   const { budget } = config;
   const u = state.usage;
-  if (u.agentCalls >= budget.agentCalls)
+  if (budget.agentCalls !== undefined && u.agentCalls >= budget.agentCalls)
     return `agent call budget exhausted (${u.agentCalls}/${budget.agentCalls})`;
-  if (u.activeMs >= budget.minutes * 60_000)
+  if (budget.minutes !== undefined && u.activeMs >= budget.minutes * 60_000)
     return `time budget exhausted (${Math.round(u.activeMs / 60_000)}/${budget.minutes} min)`;
   if (budget.costUsd !== undefined && u.costUsd >= budget.costUsd)
     return `estimated cost budget exhausted ($${u.costUsd.toFixed(2)}/$${budget.costUsd})`;

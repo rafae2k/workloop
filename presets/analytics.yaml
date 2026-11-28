@@ -6,8 +6,6 @@ pi:
   extensions: []
 
 budget:
-  agentCalls: 25
-  minutes: 60
   backtracks: 3
 
 workspace:

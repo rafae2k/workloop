@@ -150,8 +150,8 @@ export async function certify(config: Config, runDir: string, state: RunState): 
   );
   add(
     "budget respected",
-    agentCalls <= config.budget.agentCalls,
-    `${agentCalls} agent calls (budget ${config.budget.agentCalls})`,
+    config.budget.agentCalls === undefined || agentCalls <= config.budget.agentCalls,
+    `${agentCalls} agent calls (budget ${config.budget.agentCalls ?? "none"})`,
   );
 
   const runDone = events.find((e) => e.type === "run_done") as
