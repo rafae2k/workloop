@@ -139,7 +139,7 @@ async function main(argv: string[]): Promise<number> {
   }
 }
 
-async function config(repo: string, flags: Flags): Promise<LoadedConfig> {
+async function config(repo: string, flags: Pick<Flags, "config">): Promise<LoadedConfig> {
   return loadConfig(repo, flags.config);
 }
 
@@ -301,7 +301,12 @@ function truncate(text: string, max: number): string {
     : text;
 }
 
-async function validate(repo: string, flags: Flags): Promise<number> {
+/** Checks the process file and that every model exists in Pi. Throws ConfigError with every problem. */
+export async function validate(
+  repo: string,
+  flags: Pick<Flags, "config">,
+  print: (line: string) => void = out,
+): Promise<number> {
   const loaded = await config(repo, flags);
   const available = await availableModels(repo, loaded.config.pi.extensions);
   const problems = checkModels(loaded.config, available);
@@ -309,13 +314,13 @@ async function validate(repo: string, flags: Flags): Promise<number> {
   const procs = Object.entries(loaded.config.processes).map(
     ([n, p]) => `${n} (${p.steps.map((s) => s.id).join(" → ")})`,
   );
-  out(`✓ ${path.relative(repo, loaded.file)} is valid`);
-  out(
+  print(`✓ ${path.relative(repo, loaded.file)} is valid`);
+  print(
     `  agents: ${Object.entries(loaded.config.agents)
       .map(([n, a]) => `${n}=${a.model}`)
       .join(", ")}`,
   );
-  out(`  processes: ${procs.join("; ")}`);
+  print(`  processes: ${procs.join("; ")}`);
   return 0;
 }
 
@@ -394,7 +399,12 @@ export async function detectCommands(
   return { setup: [], test: missing, verify: missing };
 }
 
-async function init(repo: string, flags: Flags): Promise<number> {
+/** Writes workloop.yaml from a preset, with this repo's commands and the user's default Pi model. */
+export async function init(
+  repo: string,
+  flags: Pick<Flags, "preset" | "force">,
+  print: (line: string) => void = out,
+): Promise<number> {
   const preset = flags.preset ?? "dev";
   const presetFile = path.join(PACKAGE_ROOT, "presets", `${preset}.yaml`);
   if (!existsSync(presetFile))
@@ -412,13 +422,13 @@ async function init(repo: string, flags: Flags): Promise<number> {
     .replace("extensions: []", `extensions: ${JSON.stringify(extensions)}`);
   await mkdir(path.dirname(target), { recursive: true });
   await writeFile(target, text);
-  out(
+  print(
     `✓ wrote ${path.relative(repo, target)} (preset ${preset}, model ${model}${extensions.length ? `, Pi extension ${extensions.join(", ")}` : ""})`,
   );
-  out(`  Edit it (or ask your agent to), then: workloop validate`);
+  print(`  Edit it (or ask your agent to), then validate it`);
   const dirty = await dirtyFiles(repo);
   if (dirty.length)
-    out(
+    print(
       `  Note: runs start from the last commit. Commit ${path.relative(repo, target)} and your work first.`,
     );
   return 0;

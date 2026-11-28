@@ -1,5 +1,5 @@
 # workloop process for a large pnpm monorepo with vitest.
-# Copy to workloop.yaml at the repo root, commit it, then: workloop validate.
+# Copy to workloop.yaml at the repo root and commit it. In Pi, ask it to validate the file.
 # When the full test suite is slow or has known flaky tests, per-task checks run only the tests
 # related to the change; a rule that fails at the base commit would block every run.
 version: 1

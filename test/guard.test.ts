@@ -4,7 +4,7 @@ import path from "node:path";
 import { test } from "node:test";
 import { guardProcessAgent, guardToolCall } from "../src/agents/guard.ts";
 import { workloopHome } from "../src/engine/state.ts";
-import { changesFiles, firstSentence, splitArgs } from "../src/pi-extension.ts";
+import { changesFiles, editsProcessFile, firstSentence, splitArgs } from "../src/pi-extension.ts";
 
 test("agents cannot make human decisions or edit run records", () => {
   const runDir = path.join(workloopHome(), "runs", "repo-1234", "20260101-000000-abcd");
@@ -129,4 +129,14 @@ test("one-line tool results end at a sentence or a word, never mid-word", () => 
   const long = "word ".repeat(40).trim();
   const short = firstSentence(long, 30);
   assert.ok(short.endsWith("word…") && short.length <= 31, short);
+});
+
+test("the conversation may edit the process file itself, and nothing else, in a repo with a process", () => {
+  const repo = "/work/repo";
+  assert.ok(editsProcessFile("edit", { path: "workloop.yaml" }, repo, repo));
+  assert.ok(editsProcessFile("write", { path: "/work/repo/workloop.yaml" }, "/work/repo/src", repo));
+  assert.ok(editsProcessFile("edit", { path: ".workloop/process.yaml" }, repo, repo));
+  assert.ok(!editsProcessFile("edit", { path: "src/workloop.yaml" }, repo, repo));
+  assert.ok(!editsProcessFile("edit", { path: "src/cart.js" }, repo, repo));
+  assert.ok(!editsProcessFile("bash", { command: "echo x > workloop.yaml" }, repo, repo));
 });

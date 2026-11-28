@@ -3,12 +3,16 @@
 // process, shows its steps above the input box, and posts into the conversation when it needs
 // you or finishes. You talk to the agent to redirect or stop the run; approvals happen in a
 // dialog (or with /workloop-approve), never by the agent alone.
+import path from "node:path";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { Text } from "@earendil-works/pi-tui";
 import { Type } from "typebox";
 import { guardToolCall } from "./agents/guard.ts";
 import { availableModels, PiAgent } from "./agents/pi.ts";
+import { init, validate } from "./cli.ts";
 import { type ConversationUi, ProcessController } from "./conversation/controller.ts";
+import { CONFIG_PATH, LEGACY_CONFIG_PATH } from "./process/load.ts";
+import { repoRoot } from "./workspace/git.ts";
 
 /**
  * Process tools show one line in the chat (ctrl+o expands): the widget above the input already shows
@@ -79,7 +83,10 @@ export default function workloopExtension(pi: ExtensionAPI): void {
     const reason = guardToolCall(event.toolName, event.input as Record<string, unknown>);
     if (reason) return { block: true, reason };
     if (direct || !(await remember(c).hasProcess())) return undefined;
-    if (changesFiles(event.toolName, event.input as Record<string, unknown>))
+    const input = event.input as Record<string, unknown>;
+    if (editsProcessFile(event.toolName, input, c.cwd, await repoRoot(c.cwd).catch(() => c.cwd)))
+      return undefined;
+    if (changesFiles(event.toolName, input))
       return {
         block: true,
         reason:
@@ -104,6 +111,44 @@ export default function workloopExtension(pi: ExtensionAPI): void {
     if (!context || context === told) return undefined;
     told = context;
     return { message: { customType: "workloop-context", content: context, display: false } };
+  });
+
+  pi.registerTool({
+    renderResult: compactResult,
+    name: "process_init",
+    label: "Create workloop.yaml",
+    description:
+      "Create workloop.yaml at the repository root from a preset (dev also has bugfix; design; analytics), " +
+      "filled with this repo's test commands and the user's default Pi model. Then edit it for the user's needs and call process_validate.",
+    parameters: Type.Object({
+      preset: Type.Optional(
+        Type.Union([Type.Literal("dev"), Type.Literal("design"), Type.Literal("analytics")]),
+      ),
+    }),
+    async execute(_id, params, _signal, _update, c) {
+      return safe(async () => {
+        const lines: string[] = [];
+        await init(await repoRoot(c.cwd), { preset: params.preset }, (l) => lines.push(l));
+        return lines.join("\n");
+      });
+    },
+  });
+
+  pi.registerTool({
+    renderResult: compactResult,
+    name: "process_validate",
+    label: "Validate workloop.yaml",
+    description:
+      "Check workloop.yaml: structure, references between steps, and that every agent's model exists in Pi. " +
+      "Each error names the exact field and the valid options. Run it after every change to the file.",
+    parameters: Type.Object({}),
+    async execute(_id, _params, _signal, _update, c) {
+      return safe(async () => {
+        const lines: string[] = [];
+        await validate(await repoRoot(c.cwd), {}, (l) => lines.push(l));
+        return lines.join("\n");
+      });
+    },
   });
 
   pi.registerTool({
@@ -248,6 +293,18 @@ export default function workloopExtension(pi: ExtensionAPI): void {
       show((await safe(() => remember(c).humanDecision("reject", message, to))).content[0]?.text ?? "");
     },
   });
+}
+
+/** Edits to the process file itself are allowed from the conversation: it is configuration the user reviews in git. */
+export function editsProcessFile(
+  tool: string,
+  input: Record<string, unknown>,
+  cwd: string,
+  repo: string,
+): boolean {
+  if (tool !== "edit" && tool !== "write") return false;
+  const file = path.resolve(cwd, String(input.path ?? input.file_path ?? ""));
+  return [CONFIG_PATH, LEGACY_CONFIG_PATH].some((f) => file === path.join(repo, f));
 }
 
 const WRITING_BASH =

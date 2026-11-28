@@ -1,5 +1,5 @@
 # workloop process file. The code enforces this; agents cannot skip steps, approve themselves
-# or claim checks passed. Edit freely, or ask your agent to: `workloop validate` explains every error.
+# or claim checks passed. Edit freely, or ask Pi to; validating (process_validate in Pi) explains every error.
 version: 1
 
 pi:

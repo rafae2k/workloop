@@ -12,12 +12,13 @@ to start runs; you never approve on the user's behalf.
 
 ## Creating or changing a process
 
-1. If the file does not exist, run `workloop init --preset dev` (or `design`, `analytics`). Presets
-   detect the repo's test/typecheck/lint commands and the user's default Pi model.
+1. If the file does not exist, call `process_init` (preset `dev`, `design` or `analytics`; `dev` also has
+   `bugfix`). It fills in the repo's test, typecheck and lint commands and the user's default Pi model.
 2. Edit the YAML for what the user asked. Translate each principle into something checkable:
    a rule (`run:` command or `builtin:`), an output field, a step, or an approval. A principle
    that cannot be checked becomes one line in an agent's `instructions`, not a document.
-3. Run `workloop validate` and fix every error it reports. Errors name the exact path and the valid options.
+3. Call `process_validate` and fix every error it reports. Errors name the exact path and the valid options.
+   You may edit workloop.yaml directly; other file changes from the conversation go through a process.
 4. Show the user the steps and checks in a short table, not the whole file.
 
 ## File reference
@@ -54,11 +55,12 @@ processes:
         agent: researcher
         goal: What this step must achieve.
         readOnly: true # file changes are reverted and the attempt fails
+        commit: false # optional: leave this step's changes for the next step's commit (e.g. a failing reproduction)
         needs: [] # earlier steps whose output this step receives
         output: # what the agent submits (validated); never markdown files
           facts: { list: { id: string, claim: string, source: string } }
           summary: string # scalars: string, number, boolean, "string[]"; suffix ? = optional
-          commit: string? # optional: the commit message for this change (Conventional Commits)
+          commit: string # the commit subject for this change; workloop commits it after the checks pass
         checks: # all must pass after the agent submits
           - use: tests
           - run: "pnpm test"
@@ -93,7 +95,7 @@ Writing good checks (the part that decides quality):
 
 ## Running (in a Pi conversation)
 
-- The process tools: `process_start` (task in the user's words + context; returns at once, runs in the
+- The process tools: `process_init` and `process_validate` (the file), `process_start` (task in the user's words + context; returns at once, runs in the
   background), `process_status`, `process_message` (note / redirect / stop / resume), `process_decide`
   (approve / reject / answer; the user confirms in a dialog), `agent_spawn` (run configured agents in
   parallel outside a process), `process_finish` (certify / apply).

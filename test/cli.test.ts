@@ -5,6 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 import { promisify } from "node:util";
+import { init } from "../src/cli.ts";
 import { checkEnv } from "../src/workspace/exec.ts";
 import { DEV_PROCESS, happyScript, makeRepo } from "./helpers.ts";
 
@@ -98,4 +99,15 @@ test("CLI outside a git repo explains what is needed", async () => {
   const r = await workloop(dir, dir, "status");
   assert.equal(r.code, 1);
   assert.match(r.out, /is not inside a git repository/);
+});
+
+test("init can be called from the Pi extension: output goes to the caller, not stdout", async () => {
+  const repo = await makeRepo({});
+  const lines: string[] = [];
+  await init(repo, { preset: "dev" }, (l) => lines.push(l));
+  assert.match(lines[0] ?? "", /^✓ wrote workloop\.yaml \(preset dev/);
+  await assert.rejects(
+    init(repo, {}, () => {}),
+    /workloop\.yaml already exists/,
+  );
 });
