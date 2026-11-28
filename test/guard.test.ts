@@ -159,7 +159,7 @@ test("blockCommands: a process can forbid commands per agent (e.g. production cr
   const ok = "source .envrc && pnpm d1:q \"SELECT COUNT(*) FROM orders WHERE created_at >= '2026-11-01'\"";
   assert.equal(guardProcessAgent("bash", { command: ok }, researcher), undefined);
   for (const command of [
-    "source .envrc && npx wrangler d1 execute nutool-db --remote --command 'DELETE FROM orders'",
+    "source .envrc && npx wrangler d1 execute app-db --remote --command 'DELETE FROM orders'",
     'source .envrc && pnpm d1:q "SELECT * FROM webhook_log" --force',
     "cat .envrc",
     "grep TOKEN .envrc",
