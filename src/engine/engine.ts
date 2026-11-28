@@ -330,6 +330,7 @@ async function attempt(deps: EngineDeps, run: Run, proc: ProcessDef, u: Unit): P
       previousOutput: u.itemId ? undefined : u.rec.previousOutput,
       feedback: fullFeedback,
       workItemFields: workItemFields(proc, step),
+      baseCommit: state.baseCommit,
     }),
     output: step.output,
     returnTargets,

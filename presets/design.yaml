@@ -98,7 +98,7 @@ processes:
         needs: [proposal]
         approval: true
         review: { fixStep: build, maxRounds: 2 }
-        goal: Review the change (git diff HEAD) against the proposal and the design system.
+        goal: Review all changes of this run against the proposal and the design system.
         output:
           findings: { list: { file: string, line: number, problem: string, command: string } }
 

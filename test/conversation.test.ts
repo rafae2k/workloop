@@ -28,7 +28,7 @@ class FakeUi implements ConversationUi {
 
 async function setup(script: FakeScript) {
   await useTempHome();
-  const repo = await makeRepo({ ".workloop/process.yaml": DEV_PROCESS });
+  const repo = await makeRepo({ "workloop.yaml": DEV_PROCESS });
   const ui = new FakeUi();
   const agent = new FakeAgent(script);
   const controller = new ProcessController({ cwd: repo, agentFor: () => agent, ui: () => ui });

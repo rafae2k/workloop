@@ -1,10 +1,19 @@
 import { createHash } from "node:crypto";
+import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { parse, YAMLParseError } from "yaml";
 import { type Config, ConfigError, parseConfig } from "./spec.ts";
 
-export const CONFIG_PATH = ".workloop/process.yaml";
+/** The process file, at the repository root, like tsconfig.json or lefthook.yml. */
+export const CONFIG_PATH = "workloop.yaml";
+/** Older location, still read when workloop.yaml does not exist. */
+export const LEGACY_CONFIG_PATH = ".workloop/process.yaml";
+
+/** The process file this repository uses (relative path), or undefined when it has none. */
+export function findConfig(repoRoot: string): string | undefined {
+  return [CONFIG_PATH, LEGACY_CONFIG_PATH].find((file) => existsSync(path.join(repoRoot, file)));
+}
 
 export interface LoadedConfig {
   config: Config;
@@ -14,7 +23,10 @@ export interface LoadedConfig {
   raw: string;
 }
 
-export async function loadConfig(repoRoot: string, file = CONFIG_PATH): Promise<LoadedConfig> {
+export async function loadConfig(
+  repoRoot: string,
+  file = findConfig(repoRoot) ?? CONFIG_PATH,
+): Promise<LoadedConfig> {
   const full = path.resolve(repoRoot, file);
   let raw: string;
   try {

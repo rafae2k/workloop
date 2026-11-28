@@ -30,7 +30,7 @@ async function workloop(
 
 test("CLI end to end with the fake agent: run, approve, status, certify, apply", async () => {
   const home = await mkdtemp(path.join(os.tmpdir(), "workloop-cli-home-"));
-  const repo = await makeRepo({ ".workloop/process.yaml": DEV_PROCESS });
+  const repo = await makeRepo({ "workloop.yaml": DEV_PROCESS });
   const scriptFile = path.join(home, "script.json");
   await writeFile(scriptFile, JSON.stringify(happyScript()));
 
@@ -63,10 +63,26 @@ test("CLI end to end with the fake agent: run, approve, status, certify, apply",
   );
 });
 
+test("the process file is workloop.yaml at the root; .workloop/process.yaml is still read when it is absent", async () => {
+  const home = await mkdtemp(path.join(os.tmpdir(), "workloop-cli-home-"));
+  // A broken legacy file must be the one reported: proves it is the file that was read.
+  const legacy = await makeRepo({
+    ".workloop/process.yaml": DEV_PROCESS.replace("- use: tests", "- use: lint"),
+  });
+  const r = await workloop(legacy, home, "run", "x", "--fake", "/dev/null");
+  assert.equal(r.code, 3, r.out);
+  assert.match(r.out, /unknown rule "lint"/);
+  const fresh = await makeRepo({});
+  const init = await workloop(fresh, home, "init");
+  assert.equal(init.code, 0, init.out);
+  assert.match(init.out, /✓ wrote workloop\.yaml/);
+  assert.match(await readFile(path.join(fresh, "workloop.yaml"), "utf8"), /processes:/);
+});
+
 test("CLI reports config errors with exit code 3 and the exact path", async () => {
   const home = await mkdtemp(path.join(os.tmpdir(), "workloop-cli-home-"));
   const repo = await makeRepo({
-    ".workloop/process.yaml": DEV_PROCESS.replace("- use: tests", "- use: lint"),
+    "workloop.yaml": DEV_PROCESS.replace("- use: tests", "- use: lint"),
   });
   const r = await workloop(repo, home, "run", "x", "--fake", "/dev/null");
   assert.equal(r.code, 3);

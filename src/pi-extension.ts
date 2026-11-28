@@ -102,7 +102,7 @@ export default function workloopExtension(pi: ExtensionAPI): void {
     name: "process_start",
     label: "Start process",
     description:
-      "Start a workloop process (from .workloop/process.yaml) for a task. Returns at once; the run works in the background " +
+      "Start a workloop process (from workloop.yaml) for a task. Returns at once; the run works in the background " +
       "and posts a [workloop] message when it needs the user or finishes.",
     promptSnippet: "process_start: run a task through one of the repository's processes",
     parameters: Type.Object({
@@ -177,7 +177,7 @@ export default function workloopExtension(pi: ExtensionAPI): void {
     name: "agent_spawn",
     label: "Spawn agents",
     description:
-      "Run one or more of the agents defined in .workloop/process.yaml directly, in parallel, each with its own task. " +
+      "Run one or more of the agents defined in workloop.yaml directly, in parallel, each with its own task. " +
       "For research, exploration or second opinions outside a process. Returns their results.",
     parameters: Type.Object({
       agents: Type.Array(Type.Object({ agent: Type.String(), task: Type.String() }), {

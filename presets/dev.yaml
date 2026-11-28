@@ -104,7 +104,7 @@ processes:
         needs: [design]
         approval: true
         review: { fixStep: build, maxRounds: 2 }
-        goal: Review the full change in the worktree (git diff HEAD) against the task and the design.
+        goal: Review all changes of this run against the task and the design.
         output:
           findings: { list: { file: string, line: number, problem: string, command: string } }
         checks:
@@ -149,7 +149,7 @@ processes:
         needs: [reproduce]
         review: { fixStep: fix, maxRounds: 2 }
         approval: true
-        goal: Review the fix (git diff HEAD). Is it the root cause or a patch over the symptom?
+        goal: Review the fix (all changes of this run). Is it the root cause or a patch over the symptom?
         output:
           findings: { list: { file: string, line: number, problem: string, command: string } }
 

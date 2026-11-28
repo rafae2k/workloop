@@ -1,0 +1,68 @@
+# A bugfix process for a tiny JavaScript repo. Small on purpose: read it top to bottom in a minute.
+# Models: any model your Pi has (`pi --list-models`), e.g. openai/gpt-5.5 or anthropic/claude-sonnet-5-5.
+version: 1
+
+budget:
+  backtracks: 3 # how often the run may go back to an earlier step
+
+workspace:
+  setup: ["npm install --no-package-lock"] # runs once in the run's own git worktree
+
+agents:
+  builder:
+    model: anthropic/claude-sonnet-5-5
+    tools: [read, grep, find, ls, bash, edit, write]
+    instructions: |
+      Change only what the step asks for. Keep the diff small; no new docs, no unrelated refactors.
+  reviewer:
+    model: anthropic/claude-sonnet-5-5
+    thinking: high
+    tools: [read, grep, find, ls, bash] # no edit tools: reviewers only read
+    instructions: |
+      Report only problems that cause wrong behavior. Each finding needs a shell command that FAILS
+      because of it. Opinions without a failing command are kept as notes, not sent back.
+
+processes:
+  bugfix:
+    description: Reproduce with a failing test, fix the root cause, review (you approve).
+    steps:
+      - id: reproduce
+        agent: builder
+        goal: Write a test that reproduces the bug. Do not fix it yet. Submit the command that runs only that test.
+        output:
+          command: string # e.g. "node --test test/cart.test.js"
+          cause: string
+        checks:
+          # workloop runs the agent's own command and requires it to FAIL: proof the bug is reproduced.
+          - runOutput: reproduce.command
+            expect: fail
+            message: The test must fail before the fix, or it does not reproduce the bug.
+
+      - id: fix
+        agent: builder
+        needs: [reproduce] # receives the reproduce step's output
+        canReturnTo: [reproduce] # may send the run back if the test turns out to be wrong
+        maxAttempts: 4
+        goal: Fix the root cause. Do not edit the reproducing test.
+        output:
+          summary: string
+          commit: string? # optional commit message; workloop commits after the checks pass
+        checks:
+          - runOutput: reproduce.command # the same test must now pass
+          - run: npm test # and nothing else broke
+          - builtin: assertions-not-decrease # no deleted or weakened asserts
+          - builtin: no-new-markdown
+          - builtin: max-diff-lines
+            limit: 100
+
+      - id: review
+        agent: reviewer
+        readOnly: true # file changes in this step are reverted
+        needs: [reproduce]
+        review: { fixStep: fix, maxRounds: 2 } # proven findings go back to `fix`, at most twice
+        approval: true # the run pauses here until you approve
+        goal: Review the fix (all changes of this run). Is it the root cause or a patch over the symptom?
+        output:
+          findings: { list: { file: string, line: number, problem: string, command: string } }
+
+defaultProcess: bugfix

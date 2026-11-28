@@ -169,6 +169,20 @@ describe("commits on a run branch", () => {
     assert.equal(git(ctx.repo, "branch", "--list", "workloop/*"), "");
   });
 
+  test("the reviewer is told how to see committed work: git diff HEAD is empty, git diff <base> is not", async () => {
+    const ctx = await start(DEV_PROCESS, happyScript());
+    await ctx.drive();
+    await approveAll(ctx);
+    const { baseCommit, worktree } = ctx.run.state;
+    const review = ctx.d.agent.calls.find((c) => c.key === "review");
+    assert.match(
+      review?.prompt ?? "",
+      new RegExp(`All changes of this run so far: \`git diff ${baseCommit}\``),
+    );
+    assert.equal(git(worktree, "diff", "HEAD"), "", "the build is committed, so diff HEAD shows nothing");
+    assert.match(git(worktree, "diff", baseCommit, "--stat"), /src\/sum\.js/);
+  });
+
   test("a step without work items uses the user's task in the default message", async () => {
     const yaml = `version: 1
 agents:

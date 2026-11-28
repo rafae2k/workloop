@@ -10,7 +10,7 @@ import type { AgentRunner } from "./agents/types.ts";
 import { certify } from "./engine/certify.ts";
 import { decide, drive, type EngineDeps, openRun, type Run, startRun } from "./engine/engine.ts";
 import { listRuns, type RunState, runsDirFor } from "./engine/state.ts";
-import { CONFIG_PATH, checkModels, type LoadedConfig, loadConfig } from "./process/load.ts";
+import { CONFIG_PATH, checkModels, findConfig, type LoadedConfig, loadConfig } from "./process/load.ts";
 import { type Config, ConfigError } from "./process/spec.ts";
 import { applyPatch, dirtyFiles, removeWorktree, repoRoot } from "./workspace/git.ts";
 
@@ -140,7 +140,7 @@ async function main(argv: string[]): Promise<number> {
 }
 
 async function config(repo: string, flags: Flags): Promise<LoadedConfig> {
-  return loadConfig(repo, flags.config ?? CONFIG_PATH);
+  return loadConfig(repo, flags.config);
 }
 
 function agentFor(cfg: Config, flags: Flags, script?: FakeScript): AgentRunner {
@@ -180,7 +180,7 @@ async function continueRun(repo: string, r: Run, flags: Flags): Promise<number> 
   const loaded = await config(repo, flags);
   if (loaded.sha256 !== r.state.configSha256 && !flags.force)
     throw new Error(
-      `${CONFIG_PATH} changed since this run started. Re-run with --force to continue under the new file (certification will flag it).`,
+      `${path.relative(repo, loaded.file)} changed since this run started. Re-run with --force to continue under the new file (certification will flag it).`,
     );
   if (r.state.status === "blocked" && flags.force) {
     r.state.status = "running";
@@ -352,7 +352,7 @@ export async function detectCommands(
   repo: string,
 ): Promise<{ setup: string[]; test: string; verify: string }> {
   const has = (f: string) => existsSync(path.join(repo, f));
-  const missing = 'echo "set this command in .workloop/process.yaml" && exit 1';
+  const missing = 'echo "set this command in workloop.yaml" && exit 1';
   if (has("package.json")) {
     const pkg = JSON.parse(await readFile(path.join(repo, "package.json"), "utf8")) as {
       scripts?: Record<string, string>;
@@ -399,9 +399,9 @@ async function init(repo: string, flags: Flags): Promise<number> {
   const presetFile = path.join(PACKAGE_ROOT, "presets", `${preset}.yaml`);
   if (!existsSync(presetFile))
     throw new Error(`unknown preset "${preset}". Presets: dev (also has bugfix), design, analytics`);
-  const target = path.join(repo, CONFIG_PATH);
-  if (existsSync(target) && !flags.force)
-    throw new Error(`${CONFIG_PATH} already exists (use --force to overwrite)`);
+  const existing = findConfig(repo);
+  if (existing && !flags.force) throw new Error(`${existing} already exists (use --force to overwrite)`);
+  const target = path.join(repo, existing ?? CONFIG_PATH);
   const { model, extensions } = await piDefaults(repo);
   const commands = await detectCommands(repo);
   const text = (await readFile(presetFile, "utf8"))
@@ -413,12 +413,14 @@ async function init(repo: string, flags: Flags): Promise<number> {
   await mkdir(path.dirname(target), { recursive: true });
   await writeFile(target, text);
   out(
-    `✓ wrote ${CONFIG_PATH} (preset ${preset}, model ${model}${extensions.length ? `, Pi extension ${extensions.join(", ")}` : ""})`,
+    `✓ wrote ${path.relative(repo, target)} (preset ${preset}, model ${model}${extensions.length ? `, Pi extension ${extensions.join(", ")}` : ""})`,
   );
   out(`  Edit it (or ask your agent to), then: workloop validate`);
   const dirty = await dirtyFiles(repo);
   if (dirty.length)
-    out(`  Note: runs start from the last commit. Commit ${CONFIG_PATH} and your work first.`);
+    out(
+      `  Note: runs start from the last commit. Commit ${path.relative(repo, target)} and your work first.`,
+    );
   return 0;
 }
 

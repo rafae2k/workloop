@@ -17,7 +17,7 @@ import {
   startRun,
 } from "../engine/engine.ts";
 import { listRuns, type RunState, runsDirFor, workloopHome } from "../engine/state.ts";
-import { checkModels, type LoadedConfig, loadConfig } from "../process/load.ts";
+import { checkModels, findConfig, type LoadedConfig, loadConfig } from "../process/load.ts";
 import type { Config, ProcessDef } from "../process/spec.ts";
 import { applyPatch, patch, repoRoot, treeHash } from "../workspace/git.ts";
 
@@ -66,8 +66,7 @@ export class ProcessController {
   /** True when the repo has a process file (valid or not): then changes must go through a process. */
   async hasProcess(): Promise<boolean> {
     try {
-      const { existsSync } = await import("node:fs");
-      return existsSync(path.join(await this.repoDir(), ".workloop", "process.yaml"));
+      return findConfig(await this.repoDir()) !== undefined;
     } catch {
       return false;
     }
@@ -413,7 +412,7 @@ export function describeConfig(config: Config, runs: RunState[]): string {
   );
   const active = runs.filter((r) => r.status === "running" || r.status === "paused");
   return [
-    "This repository defines work processes in .workloop/process.yaml. The process is enforced by code: it spawns the agents for each step, runs the checks, sends work back when evidence contradicts an earlier step, and pauses for the user's decisions.",
+    "This repository defines work processes in workloop.yaml. The process is enforced by code: it spawns the agents for each step, runs the checks, sends work back when evidence contradicts an earlier step, and pauses for the user's decisions.",
     "",
     "Processes:",
     ...procs,

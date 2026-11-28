@@ -50,6 +50,8 @@ export interface PromptInput {
   feedback?: string;
   /** List fields of this step that a later step runs once per item (their `done` entries are executed). */
   workItemFields?: string[];
+  /** Commit the run started from. Finished work is already committed, so `git diff HEAD` misses it. */
+  baseCommit?: string;
 }
 
 export function promptFor(input: PromptInput): string {
@@ -58,6 +60,10 @@ export function promptFor(input: PromptInput): string {
     `<task>\n${input.task}\n</task>`,
     `<step id="${step.id}" attempt="${input.attempt}" max_attempts="${step.maxAttempts}">\n${step.goal}\n</step>`,
   ];
+  if (input.baseCommit)
+    parts.push(
+      `<workspace>\nThis run started at commit ${input.baseCommit}. Work that passed its checks may already be committed, so \`git diff HEAD\` can miss it. All changes of this run so far: \`git diff ${input.baseCommit}\`.\n</workspace>`,
+    );
   if (input.item) parts.push(`<work_item>\n${JSON.stringify(input.item, null, 2)}\n</work_item>`);
   if (Object.keys(input.inputs).length)
     parts.push(

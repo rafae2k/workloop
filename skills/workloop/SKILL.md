@@ -1,11 +1,11 @@
 ---
 name: workloop
-description: Create, edit or run a workloop process (.workloop/process.yaml) — the file that defines which agents run, in which steps, with which checks and human approvals. Use when the user wants to set up or change a process for dev, bugfix, design, analytics or any repeatable work, add a rule or check, change models, or run a task "through the process".
+description: Create, edit or run a workloop process (workloop.yaml at the repository root) — the file that defines which agents run, in which steps, with which checks and human approvals. Use when the user wants to set up or change a process for dev, bugfix, design, analytics or any repeatable work, add a rule or check, change models, or run a task "through the process".
 ---
 
 # workloop
 
-workloop runs a task through a process defined in `.workloop/process.yaml`. The code enforces the
+workloop runs a task through a process defined in `workloop.yaml` at the repository root (`.workloop/process.yaml` is still read when it does not exist). The code enforces the
 steps, runs the checks, sends the run back when evidence contradicts an earlier step, pauses for
 human approval, and certifies the run from its event log. Your job is to write that file well and
 to start runs; you never approve on the user's behalf.
