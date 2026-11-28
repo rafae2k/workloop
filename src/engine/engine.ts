@@ -12,6 +12,7 @@ import {
   dirtyFiles,
   headCommit,
   patch,
+  removeWorktree,
   resetTo,
   restoreTree,
   revParse,
@@ -763,6 +764,9 @@ async function finish(deps: EngineDeps, run: Run, proc: ProcessDef): Promise<voi
     head,
     commits,
   });
+  // The result lives on the branch and in final.patch. Removing the worktree frees the branch for
+  // `git checkout` in the user's repo (git refuses a branch checked out in another worktree).
+  await removeWorktree(state.repo, state.worktree).catch(() => undefined);
   deps.log?.(`✓ done — ${path.join(store.dir, "final.patch")}`);
 }
 

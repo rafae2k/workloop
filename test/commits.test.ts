@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
+import { existsSync } from "node:fs";
 import { chmod, mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { describe, test } from "node:test";
@@ -184,8 +185,7 @@ describe("commits on a run branch", () => {
       review?.prompt ?? "",
       new RegExp(`All changes of this run so far: \`git diff ${baseCommit}\``),
     );
-    assert.equal(git(worktree, "diff", "HEAD"), "", "the build is committed, so diff HEAD shows nothing");
-    assert.match(git(worktree, "diff", baseCommit, "--stat"), /src\/sum\.js/);
+    assert.match(git(ctx.repo, "diff", "--stat", baseCommit, ctx.run.state.branch ?? ""), /src\/sum\.js/);
   });
 
   test("commit: false keeps a failing reproduction out of history: test and fix land in one commit", async () => {
@@ -227,6 +227,16 @@ processes:
       cert.findings.find((f) => f.check === "branch holds the verified tree")?.ok,
       JSON.stringify(cert.findings),
     );
+  });
+
+  test("a finished run removes its worktree, so the user can check out the run branch", async () => {
+    const ctx = await start(DEV_PROCESS, happyScript());
+    await ctx.drive();
+    await approveAll(ctx);
+    assert.equal(ctx.run.state.status, "done");
+    assert.equal(existsSync(ctx.run.state.worktree), false);
+    git(ctx.repo, "checkout", "-q", ctx.run.state.branch ?? "");
+    assert.equal(git(ctx.repo, "rev-parse", "HEAD^{tree}"), ctx.run.state.final?.tree);
   });
 
   test("a step without work items uses the user's task in the default message", async () => {
