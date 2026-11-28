@@ -319,6 +319,7 @@ async function attempt(deps: EngineDeps, run: Run, proc: ProcessDef, u: Unit): P
     agentName: step.agent,
     agent,
     cwd: state.worktree,
+    repo: state.repo,
     system: systemFor(agent, step, proc, returnTargets),
     prompt: promptFor({
       task: state.task,
@@ -331,6 +332,8 @@ async function attempt(deps: EngineDeps, run: Run, proc: ProcessDef, u: Unit): P
       feedback: fullFeedback,
       workItemFields: workItemFields(proc, step),
       baseCommit: state.baseCommit,
+      workdir: state.worktree,
+      repo: state.repo,
     }),
     output: step.output,
     returnTargets,

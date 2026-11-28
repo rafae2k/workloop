@@ -1,0 +1,60 @@
+# Add tests without touching production code, and prove it.
+# The `allowed-paths` check fails the attempt if any non-test file changed, so the certificate
+# shows that only test files are in the result.
+version: 1
+
+budget:
+  backtracks: 2
+
+workspace:
+  setup: ["npm ci"]
+
+rules:
+  related-tests:
+    run: "npx vitest run --changed HEAD --passWithNoTests" # only tests touched by the change: fast
+    message: The new tests must pass against the current code.
+
+agents:
+  tester:
+    model: anthropic/claude-sonnet-5-5
+    tools: [read, grep, find, ls, bash, edit, write]
+    instructions: |
+      Test behavior a user of the module relies on, not implementation details.
+      Every test must be able to fail: if breaking the code would not make it fail, it is not a test.
+  reviewer:
+    model: anthropic/claude-sonnet-5-5
+    thinking: high
+    tools: [read, grep, find, ls, bash]
+    instructions: |
+      Find tests that pass no matter what the code does. Prove each one: give a command that breaks
+      the code in a temporary copy and shows the test still passes.
+
+processes:
+  test-coverage:
+    description: Add tests only; production code provably untouched.
+    steps:
+      - id: write-tests
+        agent: tester
+        maxAttempts: 4
+        goal: Add focused unit tests for the code named in the task.
+        output:
+          tested: "string[]" # what behavior is now covered
+          command: string # the command that runs only the new tests
+          commit: string?
+        checks:
+          - runOutput: write-tests.command
+          - use: related-tests
+          - builtin: allowed-paths
+            paths: ["**/*.test.ts", "**/*.test.js"]
+            message: This process only adds or changes test files.
+
+      - id: review
+        agent: reviewer
+        readOnly: true
+        approval: true
+        review: { fixStep: write-tests, maxRounds: 1 }
+        goal: Would the new tests catch a regression? Any test that passes trivially is a finding.
+        output:
+          findings: { list: { file: string, line: number, problem: string, command: string } }
+
+defaultProcess: test-coverage

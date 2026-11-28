@@ -175,6 +175,11 @@ describe("commits on a run branch", () => {
     await approveAll(ctx);
     const { baseCommit, worktree } = ctx.run.state;
     const review = ctx.d.agent.calls.find((c) => c.key === "review");
+    assert.ok(
+      review?.prompt.includes(`Your working directory is ${worktree}`) &&
+        review.prompt.includes(`${ctx.run.state.repo} is the user's own checkout`),
+      "the prompt itself names the worktree, since some providers drop the system prompt",
+    );
     assert.match(
       review?.prompt ?? "",
       new RegExp(`All changes of this run so far: \`git diff ${baseCommit}\``),

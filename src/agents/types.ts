@@ -7,6 +7,8 @@ export interface AgentRequest {
   agentName: string;
   agent: Agent;
   cwd: string;
+  /** The user's own checkout. The agent works only in `cwd`; tool calls that touch `repo` are blocked. */
+  repo?: string;
   /** Appended to the agent's system prompt: its instructions plus the step contract. */
   system: string;
   prompt: string;

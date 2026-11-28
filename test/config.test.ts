@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
+import { readdir, readFile } from "node:fs/promises";
+import { readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, test } from "node:test";
 import { checkModels, parseConfigText } from "../src/process/load.ts";
@@ -152,4 +153,16 @@ describe("output validation", () => {
       ],
     );
   });
+});
+
+test("every example's workloop.yaml is valid", async () => {
+  const dir = path.join(import.meta.dirname, "..", "examples");
+  const names = (await readdir(dir, { withFileTypes: true }))
+    .filter((e) => e.isDirectory())
+    .map((e) => e.name);
+  assert.ok(names.length >= 4, names.join(", "));
+  for (const name of names) {
+    const file = path.join(dir, name, "workloop.yaml");
+    assert.doesNotThrow(() => parseConfigText(readFileSync(file, "utf8"), file), name);
+  }
 });

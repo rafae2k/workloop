@@ -14,7 +14,7 @@ import {
 import type { Provider } from "@earendil-works/pi-ai";
 import { type TSchema, Type } from "typebox";
 import type { OutputSpec, ScalarType } from "../process/spec.ts";
-import { guardProcessAgent } from "./guard.ts";
+import { type AgentScope, guardProcessAgent } from "./guard.ts";
 import type { AgentOutcome, AgentRequest, AgentResult, AgentRunner } from "./types.ts";
 
 const AGENT_DIR = process.env.PI_CODING_AGENT_DIR ?? path.join(os.homedir(), ".pi", "agent");
@@ -83,16 +83,18 @@ function extensionPaths(cwd: string, names: string[]): Promise<string[]> {
   return cached;
 }
 
-const guardExtension = {
-  name: "workloop-guard",
-  hidden: true,
-  factory: (pi: Parameters<ExtensionFactory>[0]) => {
-    pi.on("tool_call", (event) => {
-      const reason = guardProcessAgent(event.toolName, event.input as Record<string, unknown>);
-      return reason ? { block: true, reason } : undefined;
-    });
-  },
-};
+function guardExtension(scope?: AgentScope) {
+  return {
+    name: "workloop-guard",
+    hidden: true,
+    factory: (pi: Parameters<ExtensionFactory>[0]) => {
+      pi.on("tool_call", (event) => {
+        const reason = guardProcessAgent(event.toolName, event.input as Record<string, unknown>, scope);
+        return reason ? { block: true, reason } : undefined;
+      });
+    },
+  };
+}
 
 async function loader(
   cwd: string,
@@ -100,6 +102,7 @@ async function loader(
   extensions: string[],
   skills: string[],
   system?: string,
+  scope?: AgentScope,
 ) {
   const resourceLoader = new DefaultResourceLoader({
     cwd,
@@ -107,7 +110,7 @@ async function loader(
     settingsManager,
     noExtensions: true,
     additionalExtensionPaths: await extensionPaths(cwd, extensions),
-    extensionFactories: [guardExtension],
+    extensionFactories: [guardExtension(scope)],
     noPromptTemplates: true,
     noThemes: true,
     noSkills: skills.length === 0,
@@ -248,6 +251,7 @@ export class PiAgent implements AgentRunner {
       hosted ? [] : this.extensions,
       request.agent.skills,
       request.system,
+      request.repo ? { workdir: request.cwd, repo: request.repo } : undefined,
     );
     const { session } = await createAgentSession({
       cwd: request.cwd,

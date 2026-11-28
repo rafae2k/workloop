@@ -1,0 +1,99 @@
+# Start a task before bed, read the result in the morning.
+# No approvals in the middle, so the run never waits for you. What keeps it safe instead:
+#  - every task is committed only after its checks pass, on its own branch (workloop/<run>);
+#    your main branch is never touched and nothing is pushed;
+#  - the reviewer's findings count only with a command that fails, and go back to the builder;
+#  - loops are bounded by attempts, review rounds and backtracks, not by time.
+# In the morning: read the branch, then merge it or open a PR. Or throw it away.
+version: 1
+
+budget:
+  backtracks: 6 # no time or call limit: the run works as long as it makes progress
+
+workspace:
+  setup: ["npm ci"]
+
+rules:
+  tests:
+    run: "npm test"
+    message: Fix the code, not the tests.
+  typecheck:
+    run: "npx tsc --noEmit"
+
+agents:
+  researcher:
+    model: anthropic/claude-opus-5-5
+    thinking: high
+    tools: [read, grep, find, ls, bash]
+    instructions: |
+      Establish facts before anyone designs. Every fact needs a source: file:line, or a command and its output.
+  architect:
+    model: anthropic/claude-opus-5-5
+    thinking: high
+    tools: [read, grep, find, ls]
+    instructions: |
+      Design the smallest change that solves the task. Nobody will answer questions tonight: when the task is
+      ambiguous, choose the most conservative reading and say so in `assumptions`.
+      Split the work into small tasks; each task's `done` lists commands that exit 0 only when it is done.
+  builder:
+    model: anthropic/claude-sonnet-5-5
+    tools: [read, grep, find, ls, bash, edit, write]
+    instructions: |
+      Implement exactly the work item, test first. Keep diffs small; no docs, no unrelated refactors.
+      Write a Conventional Commit message in `commit`.
+  reviewer:
+    model: anthropic/claude-opus-5-5
+    thinking: high
+    tools: [read, grep, find, ls, bash]
+    instructions: |
+      Report only problems that cause wrong behavior. Each finding needs a command that FAILS because of it.
+
+processes:
+  overnight:
+    description: Research, design, build every task, review. No pauses; the result waits on a branch.
+    steps:
+      - id: research
+        agent: researcher
+        readOnly: true
+        goal: Find the facts the design will depend on.
+        output:
+          facts: { list: { id: string, claim: string, source: string } }
+
+      - id: design
+        agent: architect
+        readOnly: true
+        needs: [research]
+        # no `approval`: the run does not stop here
+        goal: Decide how to solve the task and split it into small, independently checkable tasks.
+        output:
+          assumptions: "string[]" # what the architect decided alone; read these first in the morning
+          tasks: { list: { id: string, goal: string, files: "string[]", done: "string[]" } }
+
+      - id: build
+        agent: builder
+        needs: [research, design]
+        forEach: design.tasks # one pass and one commit per task
+        canReturnTo: [research, design]
+        maxAttempts: 5
+        goal: Implement the work item so its done commands and the rules pass.
+        output:
+          summary: string
+          commit: string?
+        checks:
+          - use: tests
+          - use: typecheck
+          - builtin: assertions-not-decrease
+          - builtin: no-new-markdown
+          - builtin: max-diff-lines
+            limit: 400
+
+      - id: review
+        agent: reviewer
+        readOnly: true
+        needs: [design]
+        review: { fixStep: build, maxRounds: 3 }
+        goal: Review all changes of this run against the task and the design.
+        output:
+          findings: { list: { file: string, line: number, problem: string, command: string } }
+
+defaultProcess: overnight

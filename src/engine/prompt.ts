@@ -52,6 +52,9 @@ export interface PromptInput {
   workItemFields?: string[];
   /** Commit the run started from. Finished work is already committed, so `git diff HEAD` misses it. */
   baseCommit?: string;
+  /** The run's worktree (the agent's working directory) and the user's checkout it must not touch. */
+  workdir?: string;
+  repo?: string;
 }
 
 export function promptFor(input: PromptInput): string {
@@ -60,9 +63,15 @@ export function promptFor(input: PromptInput): string {
     `<task>\n${input.task}\n</task>`,
     `<step id="${step.id}" attempt="${input.attempt}" max_attempts="${step.maxAttempts}">\n${step.goal}\n</step>`,
   ];
+  // In the user prompt, not only the system prompt: some provider bridges drop Pi's system prompt,
+  // and the model then guesses the working directory from the host session.
+  const where =
+    input.workdir && input.repo
+      ? `Your working directory is ${input.workdir}, a git worktree of the repository made for this run. Work only there, with relative paths. ${input.repo} is the user's own checkout: do not read or change it.\n`
+      : "";
   if (input.baseCommit)
     parts.push(
-      `<workspace>\nThis run started at commit ${input.baseCommit}. Work that passed its checks may already be committed, so \`git diff HEAD\` can miss it. All changes of this run so far: \`git diff ${input.baseCommit}\`.\n</workspace>`,
+      `<workspace>\n${where}This run started at commit ${input.baseCommit}. Work that passed its checks may already be committed, so \`git diff HEAD\` can miss it. All changes of this run so far: \`git diff ${input.baseCommit}\`.\n</workspace>`,
     );
   if (input.item) parts.push(`<work_item>\n${JSON.stringify(input.item, null, 2)}\n</work_item>`);
   if (Object.keys(input.inputs).length)

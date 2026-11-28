@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { mkdir, mkdtemp, realpath } from "node:fs/promises";
 import path from "node:path";
 import { test } from "node:test";
 import { guardProcessAgent, guardToolCall } from "../src/agents/guard.ts";
@@ -83,4 +84,37 @@ test("process agents cannot change git history; everyday commands still work", (
     undefined,
     "the user's own Pi agent is not restricted",
   );
+});
+
+test("process agents work only in the run's worktree, not in the user's checkout", async () => {
+  // Real directories under /tmp, which macOS spells /private/tmp once resolved: both spellings must be caught.
+  const root = await mkdtemp(path.join("/tmp", "workloop-scope-"));
+  const repo = path.join(root, "cart");
+  const workdir = path.join(root, "home", "runs", "r1", "worktree");
+  await mkdir(repo, { recursive: true });
+  await mkdir(workdir, { recursive: true });
+  const scope = { workdir, repo: await realpath(repo) };
+  const blocked = [
+    ["bash", { command: `cd ${scope.repo} && cat >> test/cart.test.js <<'EOF'\nx\nEOF` }], // seen in a real run
+    ["bash", { command: `ls ${repo}` }],
+    ["write", { path: `${repo}/test/cart.test.js`, content: "x" }],
+    ["edit", { path: `${scope.repo}/src/cart.js` }],
+    ["read", { path: `${repo}/src/cart.js` }],
+  ] as const;
+  for (const [tool, input] of blocked)
+    assert.match(
+      guardProcessAgent(tool, input, scope) ?? "",
+      /Work only in your working directory/,
+      JSON.stringify(input),
+    );
+  const allowed = [
+    ["bash", { command: "npm test && cat src/cart.js" }],
+    ["bash", { command: `cd ${workdir} && npm test` }],
+    ["bash", { command: `ls ${repo}-other` }],
+    ["write", { path: "test/cart.test.js", content: "x" }],
+    ["write", { path: `${workdir}/test/cart.test.js`, content: "x" }],
+    ["read", { path: "/usr/share/dict/words" }],
+  ] as const;
+  for (const [tool, input] of allowed)
+    assert.equal(guardProcessAgent(tool, input, scope), undefined, JSON.stringify(input));
 });

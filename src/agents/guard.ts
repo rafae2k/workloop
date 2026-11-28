@@ -1,3 +1,4 @@
+import { realpathSync } from "node:fs";
 import path from "node:path";
 import { workloopHome } from "../engine/state.ts";
 
@@ -39,9 +40,61 @@ const GIT_HISTORY =
  * Extra rule for agents inside a process: workloop owns the run branch, committing only after the
  * checks pass. Observed: a builder ran `git commit` itself before any check ran.
  */
-export function guardProcessAgent(toolName: string, input: Record<string, unknown>): string | undefined {
+export interface AgentScope {
+  /** The run's worktree: the only place the agent works. */
+  workdir: string;
+  /** The user's own checkout of the repository: off limits. */
+  repo: string;
+}
+
+/** The ways a path may be spelled: as given, resolved (/tmp → /private/tmp on macOS), and without /private. */
+function spellings(p: string): string[] {
+  const forms = new Set([p]);
+  try {
+    forms.add(realpathSync(p));
+  } catch {
+    // a path that does not exist yet has only the given spelling
+  }
+  for (const f of [...forms]) if (f.startsWith("/private/")) forms.add(f.slice("/private".length));
+  return [...forms].sort((a, b) => b.length - a.length);
+}
+
+function insideAny(file: string, roots: string[]): boolean {
+  return roots.some((root) => file === root || file.startsWith(root + path.sep));
+}
+
+/**
+ * Observed: with a provider that drops Pi's system prompt, a builder learned the user's checkout path
+ * and wrote its test there instead of in the run's worktree, so the checks never saw it.
+ */
+function outsideWorkdir(toolName: string, input: Record<string, unknown>, scope: AgentScope): boolean {
+  const work = spellings(scope.workdir);
+  const repo = spellings(scope.repo);
+  if (["write", "edit", "read"].includes(toolName)) {
+    const raw = String(input.path ?? input.file_path ?? "");
+    if (!path.isAbsolute(raw)) return false;
+    const file = path.resolve(raw);
+    return insideAny(file, repo) && !insideAny(file, work);
+  }
+  if (toolName === "bash") {
+    let command = String(input.command ?? "");
+    for (const w of work) command = command.split(w).join("<workdir>");
+    return repo.some((r) =>
+      new RegExp(`${r.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\w.-])`).test(command),
+    );
+  }
+  return false;
+}
+
+export function guardProcessAgent(
+  toolName: string,
+  input: Record<string, unknown>,
+  scope?: AgentScope,
+): string | undefined {
   const base = guardToolCall(toolName, input);
   if (base) return base;
+  if (scope && outsideWorkdir(toolName, input, scope))
+    return `Work only in your working directory ${scope.workdir}, a copy of the repository made for this run; use relative paths. ${scope.repo} is the user's own checkout: do not read or change it.`;
   if (
     toolName === "bash" &&
     GIT_HISTORY.test(String(input.command ?? "").replace(/'[^']*'|"(?:[^"\\]|\\.)*"/g, "''"))
