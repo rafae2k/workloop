@@ -86,7 +86,7 @@ processes:
         goal: Build the work item with the design system.
         output:
           summary: string
-          commit: string? # Conventional Commit message for this change, e.g. "fix(cart): count items without qty as 1"
+          commit: string # Conventional Commit subject, e.g. "fix(cart): count items without qty as 1"
         checks:
           - use: verify
           - builtin: no-new-markdown

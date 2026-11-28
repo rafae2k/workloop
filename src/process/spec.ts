@@ -48,6 +48,11 @@ export interface Step {
   output: OutputSpec;
   checks: Check[];
   readOnly: boolean;
+  /**
+   * false: leave this step's changes uncommitted so they land in the next step's commit, e.g. a
+   * reproducing test that fails until the fix (a commit with a failing test would break bisect).
+   */
+  commit: boolean;
   approval: boolean;
   canReturnTo: string[];
   maxAttempts: number;
@@ -314,6 +319,7 @@ function parseStep(r: Reader, raw: unknown, path: string, rules: Record<string, 
     "output",
     "checks",
     "readOnly",
+    "commit",
     "approval",
     "canReturnTo",
     "maxAttempts",
@@ -334,6 +340,7 @@ function parseStep(r: Reader, raw: unknown, path: string, rules: Record<string, 
         ? []
         : (r.fail(`${path}.checks`, "expected a list"), []),
     readOnly: r.bool(o.readOnly, `${path}.readOnly`, false),
+    commit: r.bool(o.commit, `${path}.commit`, true),
     approval: r.bool(o.approval, `${path}.approval`, false),
     canReturnTo: r.strList(o.canReturnTo, `${path}.canReturnTo`),
     maxAttempts: r.num(o.maxAttempts, `${path}.maxAttempts`, 3),
@@ -362,6 +369,11 @@ function checkReferences(r: Reader, config: Config): void {
     const seen = new Map<string, Step>();
     const ids = proc.steps.map((s) => s.id);
     proc.steps.forEach((step, i) => {
+      if (!step.commit && !proc.steps.slice(i + 1).some((later) => !later.readOnly && later.commit))
+        r.fail(
+          `processes.${name}.steps[${i}].commit`,
+          "commit: false needs a later step that changes files and commits, or this step's changes would never be committed",
+        );
       const p = `processes.${name}.steps[${i}]`;
       if (seen.has(step.id)) r.fail(`${p}.id`, `duplicate step id "${step.id}"`);
       if (step.agent && !config.agents[step.agent])

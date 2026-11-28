@@ -95,7 +95,7 @@ processes:
         goal: Implement the work item so its done commands and the rules pass.
         output:
           summary: string
-          commit: string? # Conventional Commit message for this change, e.g. "fix(cart): count items without qty as 1"
+          commit: string # Conventional Commit subject, e.g. "fix(cart): count items without qty as 1"
         checks:
           - use: related-tests
           - use: typecheck
@@ -119,6 +119,7 @@ processes:
     description: Reproduce with a failing test first, fix the root cause, review (you approve).
     steps:
       - id: reproduce
+        commit: false # the failing test is committed together with the fix
         agent: builder
         goal: Write a test that reproduces the bug. Do not fix it yet. Submit the command that runs only that test.
         output:
@@ -136,7 +137,7 @@ processes:
         goal: Fix the root cause, not the symptom. Do not edit the reproducing test.
         output:
           summary: string
-          commit: string? # Conventional Commit message for this change, e.g. "fix(cart): count items without qty as 1"
+          commit: string # Conventional Commit subject, e.g. "fix(cart): count items without qty as 1"
         checks:
           - runOutput: reproduce.command
           - use: related-tests
@@ -165,7 +166,7 @@ processes:
         output:
           tested: "string[]"
           command: string
-          commit: string? # Conventional Commit message, e.g. "test(shared): cover erpOrderUrl edge cases"
+          commit: string # Conventional Commit subject, e.g. "test(shared): cover erpOrderUrl edge cases"
         checks:
           - runOutput: write-tests.command
           - use: related-tests

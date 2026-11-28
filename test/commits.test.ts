@@ -5,7 +5,7 @@ import path from "node:path";
 import { describe, test } from "node:test";
 import { certify } from "../src/engine/certify.ts";
 import { commitMessage, decide } from "../src/engine/engine.ts";
-import { DEV_PROCESS, PLAN, SUM_FIXED, happyScript, start } from "./helpers.ts";
+import { DEV_PROCESS, PLAN, SUM_FIXED, SUM_TEST, happyScript, start } from "./helpers.ts";
 
 const git = (cwd: string, ...args: string[]) =>
   execFileSync("git", ["-c", "user.email=t@example.com", "-c", "user.name=t", ...args], { cwd })
@@ -186,6 +186,47 @@ describe("commits on a run branch", () => {
     );
     assert.equal(git(worktree, "diff", "HEAD"), "", "the build is committed, so diff HEAD shows nothing");
     assert.match(git(worktree, "diff", baseCommit, "--stat"), /src\/sum\.js/);
+  });
+
+  test("commit: false keeps a failing reproduction out of history: test and fix land in one commit", async () => {
+    const yaml = `version: 1
+agents:
+  builder: { model: fake/scripted }
+processes:
+  bugfix:
+    steps:
+      - id: reproduce
+        agent: builder
+        commit: false
+        goal: Reproduce.
+        output: { command: string }
+        checks: [{ runOutput: reproduce.command, expect: fail }]
+      - id: fix
+        agent: builder
+        needs: [reproduce]
+        goal: Fix.
+        output: { commit: string }
+        checks: [{ runOutput: reproduce.command }]
+`;
+    const ctx = await start(yaml, {
+      reproduce: [
+        {
+          write: { "test/zero.test.js": SUM_TEST.replace('"sum"', '"repro"') },
+          submit: { command: "node --test test/zero.test.js" },
+        },
+      ],
+      fix: [{ write: { "src/sum.js": SUM_FIXED }, submit: { commit: "fix(sum): add instead of subtract" } }],
+    });
+    await ctx.drive();
+    assert.equal(ctx.run.state.status, "done", ctx.run.state.blockReason);
+    const branch = ctx.run.state.branch ?? "";
+    assert.equal(git(ctx.repo, "log", "--format=%s", `main..${branch}`), "fix(sum): add instead of subtract");
+    assert.equal(git(ctx.repo, "show", "--name-only", "--format=", branch), "src/sum.js\ntest/zero.test.js");
+    const cert = await certify(ctx.d.config, ctx.run.store.dir, ctx.run.state);
+    assert.ok(
+      cert.findings.find((f) => f.check === "branch holds the verified tree")?.ok,
+      JSON.stringify(cert.findings),
+    );
   });
 
   test("a step without work items uses the user's task in the default message", async () => {

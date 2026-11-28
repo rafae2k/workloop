@@ -166,3 +166,19 @@ test("every example's workloop.yaml is valid", async () => {
     assert.doesNotThrow(() => parseConfigText(readFileSync(file, "utf8"), file), name);
   }
 });
+
+test("commit: false needs a later step that commits", () => {
+  const yaml = `version: 1
+agents:
+  builder: { model: fake/scripted }
+processes:
+  p:
+    steps:
+      - { id: a, agent: builder, goal: A, commit: false }
+      - { id: b, agent: builder, goal: B, readOnly: true }
+`;
+  assert.match(
+    problems(yaml).join("\n"),
+    /processes\.p\.steps\[0\]\.commit: commit: false needs a later step/,
+  );
+});

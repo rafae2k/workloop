@@ -78,7 +78,7 @@ processes:
         goal: Implement the work item so its done commands and the rules pass.
         output:
           summary: string
-          commit: string?
+          commit: string # Conventional Commit subject, e.g. "fix(cart): count items without qty as 1"
         checks:
           - use: tests
           - use: typecheck

@@ -27,6 +27,7 @@ processes:
     description: Reproduce with a failing test, fix the root cause, review (you approve).
     steps:
       - id: reproduce
+        commit: false # the failing test is committed together with the fix
         agent: builder
         goal: Write a test that reproduces the bug. Do not fix it yet. Submit the command that runs only that test.
         output:
@@ -46,7 +47,7 @@ processes:
         goal: Fix the root cause. Do not edit the reproducing test.
         output:
           summary: string
-          commit: string? # optional commit message; workloop commits after the checks pass
+          commit: string # Conventional Commit subject, e.g. "fix(cart): count items without qty as 1"
         checks:
           - runOutput: reproduce.command # the same test must now pass
           - run: npm test # and nothing else broke

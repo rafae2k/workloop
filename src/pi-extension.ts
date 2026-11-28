@@ -19,7 +19,16 @@ function compactResult(
   options: { expanded: boolean },
 ) {
   const full = result.content.map((c) => c.text ?? "").join("\n");
-  return new Text(options.expanded ? full : (full.split("\n")[0] ?? "").slice(0, 120), 0, 0);
+  return new Text(options.expanded ? full : firstSentence(full), 0, 0);
+}
+
+/** The first sentence of the first line, cut at a word boundary: never mid-word. */
+export function firstSentence(text: string, max = 120): string {
+  const line = (text.split("\n")[0] ?? "").trim();
+  const sentence = line.match(/^.*?[.!?](?=\s|$)/)?.[0] ?? line;
+  if (sentence.length <= max) return sentence;
+  const cut = sentence.slice(0, max);
+  return `${cut.slice(0, Math.max(cut.lastIndexOf(" "), 1))}…`;
 }
 
 const text = (t: string) => ({ content: [{ type: "text" as const, text: t }], details: {} });
