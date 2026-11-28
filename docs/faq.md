@@ -6,8 +6,10 @@ and a stronger one review. When a provider comes from a Pi extension and is not 
 your session, list the extension under `pi.extensions`.
 
 **Can process agents use my MCP servers?**
-Not yet. Each process agent runs in a clean Pi session with only the tools and skills its definition
-lists. Your conversation keeps all of its MCP servers and extensions as usual.
+Yes, the ones you list per agent: `mcp: [exa]` gives that agent the tools of your `exa` server and
+nothing else. Servers come from `~/.pi/agent/mcp.json` or `~/.pi/agent/mcp-adapter.json`. If a listed
+server does not connect, the attempt fails instead of letting the agent answer from memory. Your
+conversation keeps all of its MCP servers and extensions as usual.
 
 **Does it work without Pi?**
 The engine is independent of Pi's interface, and a `workloop` CLI runs processes headless

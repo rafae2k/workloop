@@ -26,6 +26,7 @@ rules:
 agents:
   researcher:
     model: {{model}}
+    # mcp: [exa] # web search: MCP servers from your Pi config (~/.pi/agent/mcp.json)
     thinking: medium
     tools: [read, grep, find, ls, bash]
     instructions: |

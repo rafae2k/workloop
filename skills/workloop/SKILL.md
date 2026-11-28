@@ -45,6 +45,7 @@ agents:
     thinking: medium # off | minimal | low | medium | high | xhigh
     tools: [read, grep, find, ls, bash, edit, write] # Pi tool allowlist
     skills: [] # Pi skill names to load for this agent
+    mcp: [exa] # MCP servers (from ~/.pi/agent/mcp.json or mcp-adapter.json) whose tools this agent gets
     instructions: | # the role, in a few lines
       ...
 processes:

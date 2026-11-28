@@ -35,12 +35,19 @@ agents:
     thinking: medium # off | minimal | low | medium | high | xhigh (default medium)
     tools: [read, grep, find, ls, bash, edit, write] # Pi tools this agent may use
     skills: [] # Pi skills to load for this agent, by name
+    mcp: [] # MCP servers from your Pi config whose tools this agent gets, e.g. [exa]
     instructions: | # its role, in a few lines
       Implement exactly the work item, test first. Keep the diff small.
 ```
 
-Each agent session starts clean: it does not see your conversation, your other extensions or MCP
-servers. It does read the repository's `AGENTS.md`. Agents without `edit` and `write` can still change
+Each agent session starts clean: it does not see your conversation, your extensions, or MCP servers it
+does not list. It does read the repository's `AGENTS.md`.
+
+`mcp` names servers defined in `~/.pi/agent/mcp.json` (or `mcp-adapter.json`); validation reports a
+name that is not there. The agent gets only those servers' tools. If one does not connect, the attempt
+fails: an agent without its search tool answers from memory, which must not pass as research. A
+`readOnly` step only protects the repository. Calls an MCP server makes elsewhere (creating a ticket,
+deploying) cannot be reverted, so give such servers to agents you trust with them. Agents without `edit` and `write` can still change
 files through `bash`; mark such steps `readOnly: true` and workloop reverts any change.
 
 ## Steps

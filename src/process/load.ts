@@ -3,6 +3,7 @@ import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { parse, YAMLParseError } from "yaml";
+import { checkMcpServers, loadMcpServers, mcpConfigFiles, PI_AGENT_DIR } from "../agents/mcp.ts";
 import { type Config, ConfigError, parseConfig } from "./spec.ts";
 
 /** The process file, at the repository root, like tsconfig.json or lefthook.yml. */
@@ -48,6 +49,12 @@ export function parseConfigText(raw: string, file: string): LoadedConfig {
     ]);
   }
   return { config: parseConfig(data), file, sha256: sha256(raw), raw };
+}
+
+/** Problems that depend on the user's Pi install (models, MCP servers), checked apart from the static schema. */
+export function checkEnvironment(config: Config, models: readonly string[]): string[] {
+  const files = mcpConfigFiles(PI_AGENT_DIR);
+  return [...checkModels(config, models), ...checkMcpServers(config.agents, loadMcpServers(files), files)];
 }
 
 /** Model existence depends on the user's Pi install, so it is checked separately from the static schema. */

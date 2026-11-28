@@ -17,7 +17,7 @@ import {
   startRun,
 } from "../engine/engine.ts";
 import { listRuns, type RunState, runsDirFor, workloopHome } from "../engine/state.ts";
-import { checkModels, findConfig, type LoadedConfig, loadConfig } from "../process/load.ts";
+import { checkEnvironment, findConfig, type LoadedConfig, loadConfig } from "../process/load.ts";
 import type { Config, ProcessDef } from "../process/spec.ts";
 import { applyPatch, patch, repoRoot, treeHash } from "../workspace/git.ts";
 
@@ -92,7 +92,7 @@ export class ProcessController {
     const repo = await this.repoDir();
     const loaded = await this.config();
     if (this.options.availableModels) {
-      const problems = checkModels(
+      const problems = checkEnvironment(
         loaded.config,
         await this.options.availableModels(repo, loaded.config.pi.extensions),
       );
@@ -408,7 +408,8 @@ export function describeConfig(config: Config, runs: RunState[]): string {
     return `- ${name}${name === config.defaultProcess ? " (default)" : ""}: ${p.description || "(no description)"}\n  steps: ${steps}`;
   });
   const agents = Object.entries(config.agents).map(
-    ([n, a]) => `${n} (${a.model}, tools: ${a.tools.join(" ")})`,
+    ([n, a]) =>
+      `${n} (${a.model}, tools: ${a.tools.join(" ")}${a.mcp.length ? `, MCP: ${a.mcp.join(" ")}` : ""})`,
   );
   const active = runs.filter((r) => r.status === "running" || r.status === "paused");
   return [

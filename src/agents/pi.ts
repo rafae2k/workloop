@@ -3,6 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import {
   createAgentSession,
+  createMcpExtension,
   DefaultResourceLoader,
   defineTool,
   ModelRuntime,
@@ -15,10 +16,12 @@ import type { Provider } from "@earendil-works/pi-ai";
 import { type TSchema, Type } from "typebox";
 import type { OutputSpec, ScalarType } from "../process/spec.ts";
 import { type AgentScope, guardProcessAgent } from "./guard.ts";
+import { loadMcpServers, mcpConfigFiles, mcpToolPattern, missingMcpServers, PI_AGENT_DIR } from "./mcp.ts";
 import type { AgentOutcome, AgentRequest, AgentResult, AgentRunner } from "./types.ts";
 
-const AGENT_DIR = process.env.PI_CODING_AGENT_DIR ?? path.join(os.homedir(), ".pi", "agent");
+const AGENT_DIR = PI_AGENT_DIR;
 const CALL_TIMEOUT_MS = 45 * 60_000;
+const MCP_LOG = path.join(AGENT_DIR, "workloop-mcp.log");
 
 function scalarSchema(type: ScalarType): TSchema {
   if (type === "string") return Type.String();
@@ -96,6 +99,34 @@ function guardExtension(scope?: AgentScope) {
   };
 }
 
+/**
+ * Pi's MCP extension, connected to exactly the agent's servers (not the user's whole config), with their
+ * tools declared to the model. Their calls go through the same tool_call guard as every other tool.
+ */
+function mcpExtension(names: string[]): ExtensionFactory[] {
+  if (!names.length) return [];
+  const available = loadMcpServers(mcpConfigFiles(AGENT_DIR));
+  const servers = names.flatMap((name) => {
+    const found = available.get(name);
+    return found
+      ? [
+          {
+            name,
+            source: found.source,
+            scope: "extension" as const,
+            config: { ...found.server, exposure: "direct" as const },
+          },
+        ]
+      : [];
+  });
+  return [
+    createMcpExtension({
+      loadConfig: () => ({ servers, errors: [], autoEnableCodemode: false }),
+      logPath: MCP_LOG,
+    }),
+  ];
+}
+
 async function loader(
   cwd: string,
   settingsManager: SettingsManager,
@@ -103,6 +134,7 @@ async function loader(
   skills: string[],
   system?: string,
   scope?: AgentScope,
+  mcp: string[] = [],
 ) {
   const resourceLoader = new DefaultResourceLoader({
     cwd,
@@ -110,7 +142,7 @@ async function loader(
     settingsManager,
     noExtensions: true,
     additionalExtensionPaths: await extensionPaths(cwd, extensions),
-    extensionFactories: [guardExtension(scope)],
+    extensionFactories: [guardExtension(scope), ...mcpExtension(mcp)],
     noPromptTemplates: true,
     noThemes: true,
     noSkills: skills.length === 0,
@@ -252,6 +284,7 @@ export class PiAgent implements AgentRunner {
       request.agent.skills,
       request.system,
       request.repo ? { workdir: request.cwd, repo: request.repo } : undefined,
+      request.agent.mcp,
     );
     const { session } = await createAgentSession({
       cwd: request.cwd,
@@ -260,9 +293,12 @@ export class PiAgent implements AgentRunner {
       resourceLoader,
       settingsManager,
       sessionManager: SessionManager.inMemory(request.cwd),
-      tools: [...request.agent.tools, ...tools.map((t) => t.name)],
+      tools: [...request.agent.tools, ...tools.map((t) => t.name), ...request.agent.mcp.map(mcpToolPattern)],
       customTools: tools,
     });
+    // Emits session_start, which extensions such as MCP wait for before they connect (observed: without
+    // it the agent's MCP servers never connected and the researcher answered from memory).
+    await session.bindExtensions({});
     const done = (o: AgentOutcome): AgentResult => ({
       ...o,
       usage,
@@ -282,6 +318,7 @@ export class PiAgent implements AgentRunner {
         type: "workloop_request",
         model: request.agent.model,
         tools: session.getActiveToolNames(),
+        mcp: request.agent.mcp,
         extensions: loadedExtensions(resourceLoader),
         system: request.system,
         prompt: request.prompt,
@@ -324,12 +361,26 @@ export class PiAgent implements AgentRunner {
         request.signal?.removeEventListener("abort", onAbort);
       }
       if (request.signal?.aborted) return done({ kind: "interrupted" });
+      // An agent whose MCP server did not connect answers from memory instead (observed). Its output
+      // must not count: fail loudly with where to look.
+      const missing = missingMcpServers(
+        request.agent.mcp,
+        session.getAllTools().map((t) => t.name),
+      );
+      if (missing.length)
+        return done({
+          kind: "error",
+          message: `MCP server(s) ${missing.join(", ")} did not connect, so the agent ran without their tools. See ${MCP_LOG}.`,
+        });
       if (outcome) return done(outcome);
       if (lastError) return done({ kind: "error", message: lastError });
       return done({ kind: "none", text: session.getLastAssistantText() ?? "" });
     } catch (error) {
       return done({ kind: "error", message: (error as Error).message });
     } finally {
+      // dispose() does not tell extensions the session ended; the MCP extension closes its
+      // connections (and stdio server processes) only on session_shutdown.
+      await session.extensionRunner.emit({ type: "session_shutdown", reason: "quit" }).catch(() => undefined);
       session.dispose();
     }
   }

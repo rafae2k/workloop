@@ -10,7 +10,7 @@ import type { AgentRunner } from "./agents/types.ts";
 import { certify } from "./engine/certify.ts";
 import { decide, drive, type EngineDeps, openRun, type Run, startRun } from "./engine/engine.ts";
 import { listRuns, type RunState, runsDirFor } from "./engine/state.ts";
-import { CONFIG_PATH, checkModels, findConfig, type LoadedConfig, loadConfig } from "./process/load.ts";
+import { CONFIG_PATH, checkEnvironment, findConfig, type LoadedConfig, loadConfig } from "./process/load.ts";
 import { type Config, ConfigError } from "./process/spec.ts";
 import { applyPatch, dirtyFiles, removeWorktree, repoRoot } from "./workspace/git.ts";
 
@@ -309,7 +309,7 @@ export async function validate(
 ): Promise<number> {
   const loaded = await config(repo, flags);
   const available = await availableModels(repo, loaded.config.pi.extensions);
-  const problems = checkModels(loaded.config, available);
+  const problems = checkEnvironment(loaded.config, available);
   if (problems.length) throw new ConfigError(problems);
   const procs = Object.entries(loaded.config.processes).map(
     ([n, p]) => `${n} (${p.steps.map((s) => s.id).join(" → ")})`,

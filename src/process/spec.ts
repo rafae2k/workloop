@@ -67,6 +67,8 @@ export interface Agent {
   thinking: "off" | "minimal" | "low" | "medium" | "high" | "xhigh";
   tools: string[];
   skills: string[];
+  /** MCP servers from the user's Pi config whose tools this agent gets, e.g. ["exa"]. */
+  mcp: string[];
   instructions: string;
 }
 
@@ -294,7 +296,7 @@ function parseCheck(r: Reader, raw: unknown, path: string, rules: Record<string,
 
 function parseAgent(r: Reader, raw: unknown, path: string): Agent {
   const o = r.obj(raw, path) ?? {};
-  r.keys(o, path, ["model", "thinking", "tools", "skills", "instructions"]);
+  r.keys(o, path, ["model", "thinking", "tools", "skills", "mcp", "instructions"]);
   const model = r.str(o.model, `${path}.model`);
   if (model && !model.includes("/")) r.fail(`${path}.model`, `use "provider/model-id", got "${model}"`);
   return {
@@ -305,6 +307,7 @@ function parseAgent(r: Reader, raw: unknown, path: string): Agent {
         ? ["read", "grep", "find", "ls", "bash", "edit", "write"]
         : r.strList(o.tools, `${path}.tools`),
     skills: r.strList(o.skills, `${path}.skills`),
+    mcp: r.strList(o.mcp, `${path}.mcp`),
     instructions: o.instructions === undefined ? "" : r.str(o.instructions, `${path}.instructions`),
   };
 }
