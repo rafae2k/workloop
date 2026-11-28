@@ -45,6 +45,8 @@ export interface AgentScope {
   workdir: string;
   /** The user's own checkout of the repository: off limits. */
   repo: string;
+  /** The agent's `blockCommands`: bash commands matching any of them are blocked. */
+  blockCommands?: RegExp[];
 }
 
 /** The ways a path may be spelled: as given, resolved (/tmp → /private/tmp on macOS), and without /private. */
@@ -93,6 +95,10 @@ export function guardProcessAgent(
 ): string | undefined {
   const base = guardToolCall(toolName, input);
   if (base) return base;
+  const command = toolName === "bash" ? String(input.command ?? "") : "";
+  const blockedBy = scope?.blockCommands?.find((re) => re.test(command));
+  if (blockedBy)
+    return `This command is blocked for this agent by the process (blockCommands: /${blockedBy.source}/). Find another way, or ask_human if you really need it.`;
   if (scope && outsideWorkdir(toolName, input, scope))
     return `Work only in your working directory ${scope.workdir}, a copy of the repository made for this run; use relative paths. ${scope.repo} is the user's own checkout: do not read or change it.`;
   if (

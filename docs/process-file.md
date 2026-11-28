@@ -36,12 +36,18 @@ agents:
     tools: [read, grep, find, ls, bash, edit, write] # Pi tools this agent may use
     skills: [] # Pi skills to load for this agent, by name
     mcp: [] # MCP servers from your Pi config whose tools this agent gets, e.g. [exa]
+    blockCommands: ['\bwrangler\b', '\.envrc'] # bash commands (regex) this agent may not run
     instructions: | # its role, in a few lines
       Implement exactly the work item, test first. Keep the diff small.
 ```
 
 Each agent session starts clean: it does not see your conversation, your extensions, or MCP servers it
 does not list. It does read the repository's `AGENTS.md`.
+
+`blockCommands` is how a process gives an agent some access and not more. For example, a researcher may
+query production through a read-only script while deploys, the raw CLI and reading the credentials file
+stay blocked, and the builder gets no production access at all. It matches the command text, so it stops
+mistakes and drift, not a determined agent.
 
 `mcp` names servers defined in `~/.pi/agent/mcp.json` (or `mcp-adapter.json`); validation reports a
 name that is not there. The agent gets only those servers' tools. If one does not connect, the attempt

@@ -69,7 +69,7 @@ describe("config validation names the path and the valid options", () => {
     const found = problems(yaml);
     assert.ok(
       found.includes(
-        "agents.builder.temperature: unknown field. Valid fields: model, thinking, tools, skills, mcp, instructions",
+        "agents.builder.temperature: unknown field. Valid fields: model, thinking, tools, skills, mcp, blockCommands, instructions",
       ),
       found.join("\n"),
     );
@@ -180,5 +180,16 @@ processes:
   assert.match(
     problems(yaml).join("\n"),
     /processes\.p\.steps\[0\]\.commit: commit: false needs a later step/,
+  );
+});
+
+test("blockCommands must be valid regular expressions", () => {
+  const yaml = DEV_PROCESS.replace(
+    "builder: { model: fake/scripted",
+    'builder: { model: fake/scripted, blockCommands: ["wrangler", "(unclosed"]',
+  );
+  assert.match(
+    problems(yaml).join("\n"),
+    /agents\.builder\.blockCommands\[1\]: not a valid regular expression/,
   );
 });

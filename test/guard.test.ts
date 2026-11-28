@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { mkdir, mkdtemp, realpath } from "node:fs/promises";
+import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 import { guardProcessAgent, guardToolCall } from "../src/agents/guard.ts";
@@ -139,4 +140,38 @@ test("the conversation may edit the process file itself, and nothing else, in a 
   assert.ok(!editsProcessFile("edit", { path: "src/workloop.yaml" }, repo, repo));
   assert.ok(!editsProcessFile("edit", { path: "src/cart.js" }, repo, repo));
   assert.ok(!editsProcessFile("bash", { command: "echo x > workloop.yaml" }, repo, repo));
+});
+
+test("blockCommands: a process can forbid commands per agent (e.g. production credentials for the builder)", async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), "workloop-block-"));
+  const researcher = {
+    workdir: path.join(root, "wt"),
+    repo: path.join(root, "repo"),
+    blockCommands: [
+      /\bwrangler\b/,
+      /--force\b/,
+      /\bdeploy\b/,
+      /\b(cat|less|more|head|tail|grep|rg|sed|awk|xxd|base64|cp|mv)\b[^|;&]*\.envrc/,
+      /(^|[;&|]\s*)(printenv|env|set|export)\s*($|[;&|])/,
+    ],
+  };
+  const builder = { ...researcher, blockCommands: [/\.envrc/, /\bwrangler\b/, /\bd1:q\b/] };
+  const ok = "source .envrc && pnpm d1:q \"SELECT COUNT(*) FROM orders WHERE created_at >= '2026-11-01'\"";
+  assert.equal(guardProcessAgent("bash", { command: ok }, researcher), undefined);
+  for (const command of [
+    "source .envrc && npx wrangler d1 execute nutool-db --remote --command 'DELETE FROM orders'",
+    'source .envrc && pnpm d1:q "SELECT * FROM webhook_log" --force',
+    "cat .envrc",
+    "grep TOKEN .envrc",
+    "source .envrc && printenv",
+    "source .envrc && env | grep CLOUD",
+    "cd packages/api && pnpm deploy",
+  ])
+    assert.match(
+      guardProcessAgent("bash", { command }, researcher) ?? "",
+      /blocked for this agent by the process/,
+      command,
+    );
+  assert.match(guardProcessAgent("bash", { command: ok }, builder) ?? "", /blockCommands/);
+  assert.equal(guardProcessAgent("bash", { command: "pnpm vitest run --changed HEAD" }, builder), undefined);
 });

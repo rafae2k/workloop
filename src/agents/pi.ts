@@ -283,7 +283,9 @@ export class PiAgent implements AgentRunner {
       hosted ? [] : this.extensions,
       request.agent.skills,
       request.system,
-      request.repo ? { workdir: request.cwd, repo: request.repo } : undefined,
+      request.repo
+        ? { workdir: request.cwd, repo: request.repo, blockCommands: request.agent.blockCommands }
+        : undefined,
       request.agent.mcp,
     );
     const { session } = await createAgentSession({

@@ -46,6 +46,7 @@ agents:
     tools: [read, grep, find, ls, bash, edit, write] # Pi tool allowlist
     skills: [] # Pi skill names to load for this agent
     mcp: [exa] # MCP servers (from ~/.pi/agent/mcp.json or mcp-adapter.json) whose tools this agent gets
+    blockCommands: ['\bwrangler\b'] # regexes; matching bash commands are blocked for this agent
     instructions: | # the role, in a few lines
       ...
 processes:

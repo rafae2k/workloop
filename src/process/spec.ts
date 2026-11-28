@@ -69,6 +69,8 @@ export interface Agent {
   skills: string[];
   /** MCP servers from the user's Pi config whose tools this agent gets, e.g. ["exa"]. */
   mcp: string[];
+  /** Regular expressions; a bash command matching any of them is blocked for this agent. */
+  blockCommands: RegExp[];
   instructions: string;
 }
 
@@ -296,7 +298,7 @@ function parseCheck(r: Reader, raw: unknown, path: string, rules: Record<string,
 
 function parseAgent(r: Reader, raw: unknown, path: string): Agent {
   const o = r.obj(raw, path) ?? {};
-  r.keys(o, path, ["model", "thinking", "tools", "skills", "mcp", "instructions"]);
+  r.keys(o, path, ["model", "thinking", "tools", "skills", "mcp", "blockCommands", "instructions"]);
   const model = r.str(o.model, `${path}.model`);
   if (model && !model.includes("/")) r.fail(`${path}.model`, `use "provider/model-id", got "${model}"`);
   return {
@@ -308,6 +310,14 @@ function parseAgent(r: Reader, raw: unknown, path: string): Agent {
         : r.strList(o.tools, `${path}.tools`),
     skills: r.strList(o.skills, `${path}.skills`),
     mcp: r.strList(o.mcp, `${path}.mcp`),
+    blockCommands: r.strList(o.blockCommands, `${path}.blockCommands`).flatMap((source, i) => {
+      try {
+        return [new RegExp(source)];
+      } catch (error) {
+        r.fail(`${path}.blockCommands[${i}]`, `not a valid regular expression: ${(error as Error).message}`);
+        return [];
+      }
+    }),
     instructions: o.instructions === undefined ? "" : r.str(o.instructions, `${path}.instructions`),
   };
 }
