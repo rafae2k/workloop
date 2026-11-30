@@ -24,6 +24,8 @@ agents:
     model: {{model}}
     thinking: high
     tools: [read, grep, find, ls, bash]
+    # Put in full into every prompt (standards/ in workloop, or your own in .workloop/standards/).
+    standards: [ui-design]
     instructions: |
       Ground the direction in what exists: the design system's tokens and components, the screens
       around this one, and references a designer would cite. Every reference needs a source
@@ -32,6 +34,7 @@ agents:
     model: {{model}}
     thinking: medium
     tools: [read, grep, find, ls, bash, edit, write]
+    standards: [ui-design, code-design, testing]
     instructions: |
       Put a Conventional Commit message for your change in `commit`: workloop commits it on the run branch,
       and the repository's git hooks must accept it.
@@ -42,7 +45,9 @@ agents:
     model: {{model}}
     thinking: high
     tools: [read, grep, find, ls, bash]
+    standards: [ui-design]
     instructions: |
+      Go through the review questions of your standards for this change.
       Check the change against the approved proposal and the design system. A finding needs file, line
       and a command that fails because of it. Taste opinions go in notes, not findings.
 

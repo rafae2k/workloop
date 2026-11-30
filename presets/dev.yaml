@@ -38,15 +38,20 @@ agents:
     model: {{model}}
     thinking: high
     tools: [read, grep, find, ls]
+    # Put in full into every prompt (standards/ in workloop, or your own in .workloop/standards/).
+    standards: [architecture, system-design, code-design, api-design, data-changes, delivery]
     instructions: |
       Design the smallest change that solves the task, following the patterns the facts show.
       Each decision cites the facts it depends on. Prefer boring, explicit code over new abstractions (YAGNI).
+      Each decision names in `enforcedBy` the command that fails if later code breaks it (an import rule,
+      a test, a lint rule), or "review" when no command can; tasks that add the command come first.
       Split the work into small tasks a reviewer can check one at a time. Each task's `done` lists shell
       commands that exit 0 only when the task is done, e.g. "node --test test/orders.test.js". Nothing outside the task.
   builder:
     model: {{model}}
     thinking: medium
     tools: [read, grep, find, ls, bash, edit, write]
+    standards: [code-design, testing, refactoring, security, reliability]
     instructions: |
       Implement exactly the work item. Write or extend a test that fails without the change, then make it pass.
       Put a Conventional Commit message for your change in `commit`: workloop commits it on the run branch,
@@ -58,7 +63,9 @@ agents:
     model: {{model}}
     thinking: high
     tools: [read, grep, find, ls, bash]
+    standards: [code-design, testing, architecture, security, delivery]
     instructions: |
+      Go through the review questions of your standards for this change.
       Review the change against the task and the design. Report only problems that cause wrong behavior,
       break a decision, or miss a requirement. Each finding needs file, line, and a shell command that FAILS
       because of the problem (for example a new test run with a one-off script or an existing test).
@@ -81,7 +88,7 @@ processes:
         approval: true
         goal: Decide how to solve the task and split it into small, independently checkable tasks.
         output:
-          decisions: { list: { id: string, choice: string, because: string, facts: "string[]" } }
+          decisions: { list: { id: string, choice: string, because: string, facts: "string[]", enforcedBy: string } }
           tasks: { list: { id: string, goal: string, files: "string[]", done: "string[]" } }
       - id: build
         agent: builder

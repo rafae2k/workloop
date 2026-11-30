@@ -67,6 +67,8 @@ export interface Agent {
   thinking: "off" | "minimal" | "low" | "medium" | "high" | "xhigh";
   tools: string[];
   skills: string[];
+  /** Standards (standards/<name>.md or .workloop/standards/<name>.md) put in full into every prompt of this agent. */
+  standards: string[];
   /** MCP servers from the user's Pi config whose tools this agent gets, e.g. ["exa"]. */
   mcp: string[];
   /** Regular expressions; a bash command matching any of them is blocked for this agent. */
@@ -298,7 +300,16 @@ function parseCheck(r: Reader, raw: unknown, path: string, rules: Record<string,
 
 function parseAgent(r: Reader, raw: unknown, path: string): Agent {
   const o = r.obj(raw, path) ?? {};
-  r.keys(o, path, ["model", "thinking", "tools", "skills", "mcp", "blockCommands", "instructions"]);
+  r.keys(o, path, [
+    "model",
+    "thinking",
+    "tools",
+    "skills",
+    "standards",
+    "mcp",
+    "blockCommands",
+    "instructions",
+  ]);
   const model = r.str(o.model, `${path}.model`);
   if (model && !model.includes("/")) r.fail(`${path}.model`, `use "provider/model-id", got "${model}"`);
   return {
@@ -309,6 +320,7 @@ function parseAgent(r: Reader, raw: unknown, path: string): Agent {
         ? ["read", "grep", "find", "ls", "bash", "edit", "write"]
         : r.strList(o.tools, `${path}.tools`),
     skills: r.strList(o.skills, `${path}.skills`),
+    standards: r.strList(o.standards, `${path}.standards`),
     mcp: r.strList(o.mcp, `${path}.mcp`),
     blockCommands: r.strList(o.blockCommands, `${path}.blockCommands`).flatMap((source, i) => {
       try {

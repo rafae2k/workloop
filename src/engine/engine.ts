@@ -20,6 +20,7 @@ import {
   uncommit,
 } from "../workspace/git.ts";
 import { CheckMutatedTree, runChecks } from "./checks.ts";
+import { readStandards } from "../process/standards.ts";
 import { promptFor, systemFor } from "./prompt.ts";
 import {
   type CheckResult,
@@ -335,6 +336,7 @@ async function attempt(deps: EngineDeps, run: Run, proc: ProcessDef, u: Unit): P
       baseCommit: state.baseCommit,
       workdir: state.worktree,
       repo: state.repo,
+      standards: readStandards(state.repo, agent.standards),
     }),
     output: step.output,
     returnTargets,

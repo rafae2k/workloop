@@ -34,7 +34,8 @@ agents:
     model: anthropic/claude-sonnet-5-5 # provider/id, as in `pi --list-models`
     thinking: medium # off | minimal | low | medium | high | xhigh (default medium)
     tools: [read, grep, find, ls, bash, edit, write] # Pi tools this agent may use
-    skills: [] # Pi skills to load for this agent, by name
+    skills: [] # Pi skills to load for this agent, by name (the model decides whether to read them)
+    standards: [code-design, testing] # rules put in full into every prompt (see standards/)
     mcp: [] # MCP servers from your Pi config whose tools this agent gets, e.g. [exa]
     blockCommands: ['\bwrangler\b', '\.envrc'] # bash commands (regex) this agent may not run
     instructions: | # its role, in a few lines
@@ -43,6 +44,11 @@ agents:
 
 Each agent session starts clean: it does not see your conversation, your extensions, or MCP servers it
 does not list. It does read the repository's `AGENTS.md`.
+
+`standards` are the rules the agent is held to: testing, architecture, API design, security and more,
+written for agents with how each rule is enforced and the questions a reviewer asks. Unlike `skills`, which
+Pi lists by name for the model to open if it chooses, a standard's whole text is in every prompt. Add your
+own, or replace a built-in one, in `.workloop/standards/<name>.md`. See [standards/](../standards/README.md).
 
 `blockCommands` is how a process gives an agent some access and not more. For example, a researcher may
 query production through a read-only script while deploys, the raw CLI and reading the credentials file

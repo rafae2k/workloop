@@ -1,4 +1,5 @@
 import type { Agent, OutputSpec, ProcessDef, Step } from "../process/spec.ts";
+import type { Standard } from "../process/standards.ts";
 import { describeCheck } from "./checks.ts";
 
 export function describeOutput(spec: OutputSpec): string {
@@ -55,6 +56,8 @@ export interface PromptInput {
   /** The run's worktree (the agent's working directory) and the user's checkout it must not touch. */
   workdir?: string;
   repo?: string;
+  /** The agent's standards, in full. */
+  standards?: Standard[];
 }
 
 export function promptFor(input: PromptInput): string {
@@ -72,6 +75,19 @@ export function promptFor(input: PromptInput): string {
   if (input.baseCommit)
     parts.push(
       `<workspace>\n${where}This run started at commit ${input.baseCommit}. Work that passed its checks may already be committed, so \`git diff HEAD\` can miss it. All changes of this run so far: \`git diff ${input.baseCommit}\`.\n</workspace>`,
+    );
+  if (input.standards?.length)
+    parts.push(
+      [
+        "<standards>",
+        "The standards this team holds the work to. Apply the ones that bear on this step. Each rule names how it is enforced: " +
+          "checks fail the step, review questions are asked of your work. If the task cannot be done without breaking one, " +
+          "call `ask_human` instead of breaking it silently.",
+        ...input.standards.map(
+          (s) => `<standard name="${s.name}" source="${s.source}">\n${s.text.trim()}\n</standard>`,
+        ),
+        "</standards>",
+      ].join("\n"),
     );
   if (input.item) parts.push(`<work_item>\n${JSON.stringify(input.item, null, 2)}\n</work_item>`);
   if (Object.keys(input.inputs).length)

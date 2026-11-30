@@ -5,6 +5,7 @@ import path from "node:path";
 import { parse, YAMLParseError } from "yaml";
 import { checkMcpServers, loadMcpServers, mcpConfigFiles, PI_AGENT_DIR } from "../agents/mcp.ts";
 import { type Config, ConfigError, parseConfig } from "./spec.ts";
+import { checkStandards } from "./standards.ts";
 
 /** The process file, at the repository root, like tsconfig.json or lefthook.yml. */
 export const CONFIG_PATH = "workloop.yaml";
@@ -35,7 +36,10 @@ export async function loadConfig(
   } catch {
     throw new ConfigError([`${file}: file not found. Run "workloop init" to create one.`]);
   }
-  return parseConfigText(raw, full);
+  const loaded = parseConfigText(raw, full);
+  const problems = checkStandards(loaded.config, repoRoot);
+  if (problems.length) throw new ConfigError(problems);
+  return loaded;
 }
 
 export function parseConfigText(raw: string, file: string): LoadedConfig {
