@@ -1,3 +1,5 @@
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import os from "node:os";
 import path from "node:path";
 import type { Check } from "../process/spec.ts";
 import { shell, tail } from "../workspace/exec.ts";
@@ -43,7 +45,12 @@ async function runOne(check: Check, ctx: CheckContext): Promise<CheckResult> {
     if (typeof command !== "string" || command.trim() === "")
       return done(false, `${check.fromOutput} is empty; it must hold a shell command`);
     const before = await treeHash(ctx.worktree);
-    const result = await shell(command, ctx.worktree, check.timeoutSec);
+    const result = await withOutputsFile(ctx.outputs, (outputsFile) =>
+      shell(command, ctx.worktree, check.timeoutSec, {
+        WORKLOOP_BASE_COMMIT: ctx.baseCommit,
+        WORKLOOP_OUTPUTS: outputsFile,
+      }),
+    );
     const after = await treeHash(ctx.worktree);
     if (after !== before) {
       throw new CheckMutatedTree(
@@ -120,6 +127,24 @@ async function runOne(check: Check, ctx: CheckContext): Promise<CheckResult> {
       const [before, after] = [await count(ctx.baseCommit), await count(tree)];
       return done(after >= before, `assertions ${before} → ${after}`);
     }
+  }
+}
+
+/**
+ * Writes the run's outputs to a temporary JSON file outside the worktree, so a check can compare the
+ * change against them (e.g. a plan against the resources the design declared) without touching the tree.
+ */
+async function withOutputsFile<T>(
+  outputs: Record<string, unknown>,
+  use: (file: string) => Promise<T>,
+): Promise<T> {
+  const dir = await mkdtemp(path.join(os.tmpdir(), "workloop-check-"));
+  const file = path.join(dir, "outputs.json");
+  try {
+    await writeFile(file, JSON.stringify(outputs));
+    return await use(file);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
   }
 }
 

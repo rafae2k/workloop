@@ -39,6 +39,19 @@ command must fail in `reproduce` and pass in `fix`:
   checks: [{ runOutput: reproduce.command }] # now it must pass
 ```
 
+### What a command check can read
+
+`run` and `runOutput` commands get two environment variables:
+
+| Variable               | Holds                                                                          |
+| ---------------------- | ------------------------------------------------------------------------------ |
+| `WORKLOOP_BASE_COMMIT` | The commit the run started from                                                |
+| `WORKLOOP_OUTPUTS`     | Path to a JSON file with the outputs so far, by step id (outside the worktree) |
+
+With them a check can compare the change against the start ("no worse than before": run the same
+measure on `git worktree add` of the base commit) or against what an earlier step declared ("the
+plan only touches the resources the design listed").
+
 ### `equal`: two agents must agree
 
 For numbers that matter, have a second agent compute the same thing independently and require the

@@ -54,8 +54,13 @@ export function exec(
 }
 
 /** Runs a shell command line, as written in the process file. */
-export function shell(commandLine: string, cwd: string, timeoutSec: number): Promise<ExecResult> {
-  return exec("/bin/sh", ["-c", commandLine], { cwd, timeoutSec, env: checkEnv() });
+export function shell(
+  commandLine: string,
+  cwd: string,
+  timeoutSec: number,
+  extraEnv: Record<string, string> = {},
+): Promise<ExecResult> {
+  return exec("/bin/sh", ["-c", commandLine], { cwd, timeoutSec, env: { ...checkEnv(), ...extraEnv } });
 }
 
 /**
