@@ -62,6 +62,8 @@ export interface PromptInput {
   repo?: string;
   /** The agent's standards, in full. */
   standards?: Standard[];
+  /** Outputs of the run this one continues from. */
+  earlierRun?: { runId: string; process: string; task: string; outputs: Record<string, unknown> };
 }
 
 export function promptFor(input: PromptInput): string {
@@ -92,6 +94,10 @@ export function promptFor(input: PromptInput): string {
         ),
         "</standards>",
       ].join("\n"),
+    );
+  if (input.earlierRun)
+    parts.push(
+      `<earlier_run id="${input.earlierRun.runId}" process="${input.earlierRun.process}" note="This run continues from it. Start from what it found; check a finding again only when this task depends on it and it may have changed.">\n<its_task>\n${input.earlierRun.task}\n</its_task>\n${JSON.stringify(input.earlierRun.outputs, null, 2)}\n</earlier_run>`,
     );
   if (input.item) parts.push(`<work_item>\n${JSON.stringify(input.item, null, 2)}\n</work_item>`);
   if (Object.keys(input.inputs).length)

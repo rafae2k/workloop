@@ -3,11 +3,11 @@ import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { describe, test } from "node:test";
 import { certify } from "../src/engine/certify.ts";
-import { decide } from "../src/engine/engine.ts";
+import { decide, drive, startRun } from "../src/engine/engine.ts";
 import { parseConfigText } from "../src/process/load.ts";
 import { ConfigError } from "../src/process/spec.ts";
 import { readEventLines } from "../src/engine/state.ts";
-import { DEV_PROCESS, SUM_FIXED, SUM_SRC, happyScript, start } from "./helpers.ts";
+import { DEV_PROCESS, SUM_FIXED, SUM_SRC, deps, happyScript, start } from "./helpers.ts";
 
 type Ctx = Awaited<ReturnType<typeof start>>;
 
@@ -293,4 +293,59 @@ test("an output field named with ? is rejected with how to make it optional", ()
         (p) => p.includes('"summary?" is not a valid field name') && p.includes("summary: string?"),
       ),
   );
+});
+
+describe("read-only work and runs that continue from another", () => {
+  const FAILING_SETUP = DEV_PROCESS.replace("version: 1\n", 'version: 1\nworkspace: { setup: ["exit 1"] }\n');
+
+  test("a process with setup: false does not run workspace.setup", async () => {
+    const withSetup = await start(FAILING_SETUP, happyScript());
+    await runToEnd(withSetup);
+    assert.equal(withSetup.run.state.status, "blocked");
+    assert.match(withSetup.run.state.blockReason ?? "", /workspace setup failed/);
+
+    const skipped = await start(
+      FAILING_SETUP.replace("  dev:\n", "  dev:\n    setup: false\n"),
+      happyScript(),
+    );
+    await runToEnd(skipped);
+    assert.equal(skipped.run.state.status, "done", skipped.run.state.blockReason);
+    assert.ok((await events(skipped)).some((e) => e.type === "setup" && e.skipped === true));
+  });
+
+  test("a run started from another gets its outputs in the steps that need no earlier step", async () => {
+    const first = await start(DEV_PROCESS, happyScript());
+    await first.drive();
+    assert.equal(first.run.state.pause?.step, "design");
+
+    const d = deps(DEV_PROCESS, happyScript());
+    const second = await startRun(d, { repo: first.repo, task: "Now fix it.", from: first.run.state.runId });
+    await drive(d, second);
+    const prompts = Object.fromEntries(d.agent.calls.map((c) => [c.key, c.prompt]));
+    assert.match(
+      prompts.research ?? "",
+      new RegExp(`<earlier_run id="${first.run.state.runId}" process="dev"`),
+    );
+    assert.match(prompts.research ?? "", /sum\(\) subtracts/);
+    assert.match(prompts.research ?? "", /Make sum\(\) add\./, "the earlier run's task is shown");
+    assert.doesNotMatch(
+      prompts.design ?? "",
+      /<earlier_run/,
+      "later steps get it through the first step's output",
+    );
+    const started = (await readEventLines(path.join(second.store.dir, "events.jsonl"))).map((l) =>
+      JSON.parse(l),
+    )[0];
+    assert.equal(started.from, first.run.state.runId);
+  });
+
+  test("starting from a run that does not exist or found nothing is refused", async () => {
+    const ctx = await start(DEV_PROCESS, happyScript());
+    const d = deps(DEV_PROCESS, happyScript());
+    await assert.rejects(startRun(d, { repo: ctx.repo, task: "x", from: "nope" }), /run "nope" not found/);
+    await assert.rejects(
+      startRun(d, { repo: ctx.repo, task: "x", from: ctx.run.state.runId }),
+      /has no finished step to continue from/,
+    );
+  });
 });

@@ -75,6 +75,7 @@ question, not a guess and not a backtrack.
 processes:
   dev:
     description: Research, design (you approve), build each task, review.
+    setup: true # false: skip workspace.setup for this process (read-only work that needs no install)
     steps:
       - id: build # lowercase-with-dashes
         agent: builder
@@ -134,6 +135,12 @@ output:
 Field names are plain (letters, digits, underscore): they become tool parameters. Optional goes on the type (`note: string?`) or on a list (`optional: true`), never on the name; validation rejects `note?: string` and says so.
 
 `commit: string` is special: when the step's checks pass, it becomes the commit message.
+
+### Processes that only read, and runs that continue
+
+Not all work changes files. A process whose steps are all `readOnly` answers a question: a diagnosis with its evidence, a number that a second agent computes again (`equal`). Set `setup: false` on it when the agents need nothing installed.
+
+A run can start from what an earlier run found: `workloop run "<task>" --from <run>` (in a conversation, `process_start` with `from`). The earlier run's finished outputs are given to the steps that need no earlier step, so a fix starts from the diagnosis instead of finding the cause again. The earlier run may be done or paused; it needs at least one finished step.
 
 ## Rules
 

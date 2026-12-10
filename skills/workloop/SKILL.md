@@ -53,6 +53,7 @@ agents:
 processes:
   dev:
     description: ...
+    setup: false # optional: skip workspace.setup (read-only processes that need no install)
     steps:
       - id: research # lowercase-with-dashes
         agent: researcher
@@ -100,6 +101,7 @@ Writing good checks (the part that decides quality):
 
 ## Running (in a Pi conversation)
 
+- Not every request is a code change. A question: answer it with `agent_spawn` (an agent with sources, no run). A diagnosis or a number: a read-only process. A change that follows a diagnosis: `process_start` with `from: <run id>` so it starts from what was found.
 - The process tools: `process_init` and `process_validate` (the file), `process_start` (task in the user's words + context; returns at once, runs in the
   background), `process_status`, `process_message` (note / redirect / stop / resume), `process_decide`
   (approve / reject / answer; the user confirms in a dialog), `agent_spawn` (run configured agents in

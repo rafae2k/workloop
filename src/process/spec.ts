@@ -94,6 +94,8 @@ export interface Budget {
 
 export interface ProcessDef {
   description: string;
+  /** false: skip workspace.setup for this process (read-only work that needs no install). */
+  setup: boolean;
   steps: Step[];
 }
 
@@ -568,12 +570,13 @@ export function parseConfig(raw: unknown): Config {
   for (const [name, p] of Object.entries(r.obj(o.processes, "processes") ?? {})) {
     r.id(name, `processes.${name}`);
     const po = r.obj(p, `processes.${name}`) ?? {};
-    r.keys(po, `processes.${name}`, ["description", "steps"]);
+    r.keys(po, `processes.${name}`, ["description", "setup", "steps"]);
     const steps = Array.isArray(po.steps)
       ? po.steps
       : (r.fail(`processes.${name}.steps`, "expected a list of steps"), []);
     processes[name] = {
       description: po.description === undefined ? "" : r.str(po.description, `processes.${name}.description`),
+      setup: r.bool(po.setup, `processes.${name}.setup`, true),
       steps: steps.map((s, i) => parseStep(r, s, `processes.${name}.steps[${i}]`, rules)),
     };
   }

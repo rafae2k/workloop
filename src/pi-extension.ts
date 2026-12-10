@@ -164,9 +164,15 @@ export default function workloopExtension(pi: ExtensionAPI): void {
       process: Type.Optional(
         Type.String({ description: "Process name; default is the file's defaultProcess" }),
       ),
+      from: Type.Optional(
+        Type.String({
+          description:
+            "Id of an earlier run of this repository to continue from (e.g. a diagnosis): its outputs are given to the new run",
+        }),
+      ),
     }),
     async execute(_id, params, _signal, _update, c) {
-      return safe(() => remember(c).start(params.task, params.process));
+      return safe(() => remember(c).start(params.task, params.process, params.from));
     },
   });
 

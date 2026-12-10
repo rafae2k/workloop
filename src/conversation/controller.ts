@@ -88,7 +88,7 @@ export class ProcessController {
     return describeConfig(loaded.config, withRuns ? [...this.entries.values()].map((e) => e.run.state) : []);
   }
 
-  async start(task: string, processName?: string): Promise<string> {
+  async start(task: string, processName?: string, from?: string): Promise<string> {
     const repo = await this.repoDir();
     const loaded = await this.config();
     if (this.options.availableModels) {
@@ -102,7 +102,7 @@ export class ProcessController {
     if (busy)
       return `Run ${busy.run.state.runId} is still running. Stop it first (process_message mode=stop) or wait.`;
     const deps = this.depsFor(loaded);
-    const run = await startRun(deps, { repo, task, processName });
+    const run = await startRun(deps, { repo, task, processName, from });
     const entry: Entry = { run, deps, activity: "" };
     this.entries.set(run.state.runId, entry);
     this.drive(entry);

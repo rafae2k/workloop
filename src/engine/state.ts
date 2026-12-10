@@ -56,6 +56,8 @@ export interface RunState {
   usage: { agentCalls: number; tokens: number; costUsd: number; unmeteredCalls: number; activeMs: number };
   notes: string[];
   setupDone: boolean;
+  /** An earlier run this one continues from (e.g. a diagnosis): its outputs go to the steps that need no earlier step. */
+  from?: { runId: string; process: string; task: string; outputs: Record<string, unknown> };
   final?: { tree: string; patchSha256: string; checks: CheckResult[]; branch?: string; head?: string };
   createdAt: string;
   updatedAt: string;

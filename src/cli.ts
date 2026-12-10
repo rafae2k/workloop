@@ -20,7 +20,7 @@ const HELP = `workloop — define agent processes as data; the code enforces the
 Usage:
   workloop init [--preset dev|design|analytics]   write ${CONFIG_PATH}
   workloop validate                                      check the process file and models
-  workloop run "<task>" [--process name] [--file task.md] [--fake script.json]
+  workloop run "<task>" [--process name] [--from run] [--file task.md] [--fake script.json]
   workloop status [run]                                  one table: step, state, evidence
   workloop approve [run]                                 approve the paused step and continue
   workloop reject [run] "<why>" [--to step]              send the run back with your reason
@@ -34,6 +34,7 @@ Usage:
 
 interface Flags {
   process?: string;
+  from?: string;
   file?: string;
   fake?: string;
   preset?: string;
@@ -52,6 +53,7 @@ async function main(argv: string[]): Promise<number> {
     allowPositionals: true,
     options: {
       process: { type: "string" },
+      from: { type: "string" },
       file: { type: "string" },
       fake: { type: "string" },
       preset: { type: "string" },
@@ -168,7 +170,7 @@ async function run(repo: string, args: string[], flags: Flags): Promise<number> 
   if (!task) throw new Error('usage: workloop run "<task>" (or --file task.md)');
   const script = await fakeScript(flags);
   const d = deps(loaded, agentFor(loaded.config, flags, script), flags);
-  const r = await startRun(d, { repo, task, processName: flags.process });
+  const r = await startRun(d, { repo, task, processName: flags.process, from: flags.from });
   if (!flags.json)
     out(`run ${r.state.runId} · process ${r.state.processName} · worktree ${r.state.worktree}`);
   for (const note of r.state.notes) if (!flags.json) out(`note: ${note}`);

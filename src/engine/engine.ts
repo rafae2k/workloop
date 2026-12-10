@@ -80,7 +80,7 @@ function emptyStep(): StepRecord {
 
 export async function startRun(
   deps: EngineDeps,
-  options: { repo: string; task: string; processName?: string },
+  options: { repo: string; task: string; processName?: string; from?: string },
 ): Promise<Run> {
   const processName = options.processName ?? deps.config.defaultProcess;
   const proc = deps.config.processes[processName];
@@ -88,6 +88,7 @@ export async function startRun(
     throw new Error(
       `unknown process "${processName}". Processes: ${Object.keys(deps.config.processes).join(", ")}`,
     );
+  const from = options.from ? await earlierRun(options.repo, options.from) : undefined;
   const baseCommit = await headCommit(options.repo);
   const dirty = await dirtyFiles(options.repo);
   const runId = newRunId();
@@ -128,6 +129,7 @@ export async function startRun(
         ]
       : [],
     setupDone: false,
+    ...(from ? { from } : {}),
     createdAt: now,
     updatedAt: now,
   };
@@ -139,9 +141,26 @@ export async function startRun(
     baseCommit,
     task: options.task,
     agentKind: deps.agent.kind,
+    ...(from ? { from: from.runId } : {}),
   });
   await store.save(state);
   return { state, store };
+}
+
+/** What a finished or paused run found, to start another run from it instead of finding it again. */
+async function earlierRun(repo: string, runId: string): Promise<NonNullable<RunState["from"]>> {
+  const store = new RunStore(path.join(runsDirFor(repo), runId));
+  const earlier = await store.load().catch(() => {
+    throw new Error(`run "${runId}" not found for this repository (see workloop list)`);
+  });
+  const outputs = Object.fromEntries(
+    Object.entries(earlier.steps)
+      .filter(([, rec]) => rec.status === "done" && rec.output !== undefined)
+      .map(([id, rec]) => [id, rec.output]),
+  );
+  if (Object.keys(outputs).length === 0)
+    throw new Error(`run "${runId}" has no finished step to continue from`);
+  return { runId, process: earlier.processName, task: earlier.task, outputs };
 }
 
 /** Runs until the state is no longer "running" (done, paused for a human, or blocked). */
@@ -245,6 +264,11 @@ export async function advance(deps: EngineDeps, run: Run): Promise<void> {
   const { state, store } = run;
   const proc = processOf(deps.config, state);
 
+  if (!state.setupDone && !proc.setup) {
+    await store.event("setup", { skipped: true });
+    state.setupDone = true;
+    return;
+  }
   if (!state.setupDone) {
     const before = await treeHash(state.worktree);
     for (const command of deps.config.workspace.setup) {
@@ -404,6 +428,7 @@ async function attempt(deps: EngineDeps, run: Run, proc: ProcessDef, u: Unit): P
       workdir: state.worktree,
       repo: state.repo,
       standards: readStandards(state.repo, agent.standards),
+      earlierRun: step.needs.length === 0 ? state.from : undefined,
     }),
     output: step.output,
     returnTargets,
