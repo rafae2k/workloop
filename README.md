@@ -28,6 +28,8 @@ which agents, which steps, what "done" means, where a human approves. Then you j
 - **Steps run in order.** An agent cannot skip one or approve its own work.
 - **"Done" means your commands passed**, run by workloop after the agent submits. Claims are ignored.
 - **Reviews need proof.** A finding counts only with a command that fails because of it.
+- **Each unit can be reviewed before it is committed.** With `reviewEach`, proven findings go back to the same unit, not to the end of the run.
+- **Agents can consult each other.** With `canAsk`, a builder asks a read-only researcher mid-step instead of guessing.
 - **Wrong facts send the run back.** When the build disproves the research, the run reopens research with the evidence.
 - **Your checkout is never touched.** Each run works in its own git worktree, and each verified task becomes a commit on branch `workloop/<run>`. Nothing is pushed.
 - **Every run can be audited.** A hash-chained event log lets `certify` replay the run against the process.
@@ -128,14 +130,17 @@ processes:
 Every field is in [docs/process-file.md](docs/process-file.md). `workloop validate` names the exact path
 of every error. You rarely write the file by hand: ask Pi to change it.
 
+Agents are held to `standards`: rules put in full into every prompt (see [standards/](standards/README.md)). The `engineering-refs` skill, shipped with the package, is different: checked references with sources that an agent opens only when a decision needs them.
+
 ## Examples
 
-| Example                                 | Shows                                                               |
-| --------------------------------------- | ------------------------------------------------------------------- |
-| [js-bugfix](examples/js-bugfix)         | A toy repo to try in two minutes: reproduce → fix → review          |
-| [tests-only](examples/tests-only)       | Add tests and prove production code did not change                  |
-| [overnight](examples/overnight)         | No pauses: start before bed, read the branch in the morning         |
-| [pnpm-monorepo](examples/pnpm-monorepo) | A large monorepo: slow suites, git hooks, worktrees inside the repo |
+| Example                                 | Shows                                                                                  |
+| --------------------------------------- | -------------------------------------------------------------------------------------- |
+| [js-bugfix](examples/js-bugfix)         | A toy repo to try in two minutes: reproduce → fix → review                             |
+| [tests-only](examples/tests-only)       | Add tests and prove production code did not change                                     |
+| [overnight](examples/overnight)         | No pauses: start before bed, read the branch in the morning                            |
+| [pnpm-monorepo](examples/pnpm-monorepo) | A large monorepo: slow suites, git hooks, worktrees inside the repo                    |
+| [team](examples/team)                   | Agents that ask each other, a review per task, a plan change that keeps finished tasks |
 
 ## What is enforced, and what is not
 

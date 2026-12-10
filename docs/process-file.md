@@ -131,6 +131,8 @@ output:
   tasks: { list: { id: string, goal: string, done: "string[]" } } # a list of objects
 ```
 
+Field names are plain (letters, digits, underscore): they become tool parameters. Optional goes on the type (`note: string?`) or on a list (`optional: true`), never on the name; validation rejects `note?: string` and says so.
+
 `commit: string` is special: when the step's checks pass, it becomes the commit message.
 
 ## Rules

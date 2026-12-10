@@ -42,13 +42,21 @@ sequenceDiagram
    run, and the output it must submit. The session ends when the agent calls `submit`.
 3. **Checks.** workloop validates the output against the declared shape, then runs every check of the
    step itself. Text such as "all tests pass" in the agent's answer is ignored.
-4. **Retry.** A failed check sends its real output back to the agent as feedback, up to `maxAttempts`.
-5. **Commit.** When the checks pass, workloop commits the step on the run branch with the agent's
+4. **Consulting.** An agent whose config lists `canAsk` has an `ask_agent` tool. It puts a question to
+   another agent and keeps working with the answer. The consulted agent is read-only (a change it makes
+   is reverted), cannot consult further, and its call counts against the budget. At most 8 calls per
+   attempt. This is not a backtrack.
+5. **Retry.** A failed check sends its real output back to the agent as feedback, up to `maxAttempts`.
+6. **Unit review.** A step with `reviewEach` has each unit reviewed after its checks pass and before its
+   commit. A finding counts only when its `command` fails in the worktree. Proven findings go back to the
+   same unit, at most `maxRounds` times, then the run blocks. A fix round does not use up the unit's
+   attempts and does not use `budget.backtracks`.
+7. **Commit.** When the checks pass (and the unit review is clean), workloop commits the step on the run branch with the agent's
    `commit` message. The repository's own git hooks run. If a hook rejects the commit, its output becomes
    feedback. If a hook rewrites files, the commit is undone and the new content is checked again.
-6. **Approval.** A step with `approval: true` pauses the run. Your Pi agent explains what you are
+8. **Approval.** A step with `approval: true` pauses the run. Your Pi agent explains what you are
    deciding; you approve or send it back, and confirm in a dialog.
-7. **Finish.** Every pass-expected check runs again on the final tree. Then workloop writes
+9. **Finish.** Every pass-expected check runs again on the final tree. Then workloop writes
    `final.patch`, removes the worktree and leaves the branch for you to merge, open a PR from, or delete.
    Nothing is pushed.
 
@@ -61,12 +69,15 @@ flowchart TD
   outcome -- submit --> shape{Output has the declared shape?}
   outcome -- ask_human --> question[Pause: question for you]
   outcome -- return_to_step --> back[Reopen an earlier step with the evidence]
+  agent -. ask_agent .-> helper[Read-only agent answers, work continues]
   shape -- no --> retry[Feedback, next attempt]
   shape -- yes --> ro{readOnly step changed files?}
   ro -- yes --> revert[Revert the changes] --> retry
   ro -- no --> checks[Run the step's checks]
   checks -- a check failed --> retry
-  checks -- all passed --> review{Review step with proven findings?}
+  checks -- all passed --> slice{reviewEach set?}
+  slice -- proven findings --> retry2[Back to the same unit with the findings]
+  slice -- clean --> review{Review step with proven findings?}
   review -- yes --> fix[Back to the fix step with the findings]
   review -- no --> commit[Commit on the run branch]
   commit -- a hook rejected it --> retry
@@ -86,6 +97,12 @@ Two things send a run back to an earlier step, and both count against `budget.ba
 - **Review.** A `review` step's findings count only when their `command` fails in the worktree. Proven
   findings go to the step named in `review.fixStep`, at most `maxRounds` times. Findings whose command
   passes, or cannot run, are kept as notes.
+
+A `forEach` step after the one a run goes back to does not start over. For each work item in the revised
+plan, workloop compares it with the item built before. If it is unchanged and the unit's checks still
+pass on the current tree, the unit is kept and not rebuilt. Changed and new items are built. The
+checks that expect a failure are not run again for a kept unit. A review that sends findings to its
+`fixStep` rebuilds every item of that step.
 
 ```mermaid
 flowchart LR

@@ -6,17 +6,17 @@ Every run writes `events.jsonl`: each event carries the hash of the one before i
 
 ## What it checks
 
-| Check                             | Meaning                                                                     |
-| --------------------------------- | --------------------------------------------------------------------------- |
-| event log intact                  | No event was edited, removed or reordered since it was written              |
-| same process file                 | The process file today has the hash recorded when the run started           |
-| process steps unchanged           | The steps the run followed are the ones in that file                        |
-| followed the process              | Every step ran in order, passed its checks, and got approval where required |
-| budget respected                  | Within the configured limits                                                |
-| final checks passed on final tree | The last full verification passed on the finished tree                      |
-| final.patch matches the log       | The patch is the one recorded at the end of the run                         |
-| patch rebuilds the verified tree  | Applying the patch to the start commit gives exactly the verified tree      |
-| branch holds the verified tree    | `workloop/<run>` still points at the verified commit                        |
+| Check                             | Meaning                                                                                                                                                                      |
+| --------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| event log intact                  | No event was edited, removed or reordered since it was written                                                                                                               |
+| same process file                 | The process file today has the hash recorded when the run started                                                                                                            |
+| process steps unchanged           | The steps the run followed are the ones in that file                                                                                                                         |
+| followed the process              | Every step ran in order, passed its checks, and got approval where required. With `reviewEach`, each unit has a clean slice review of its final tree (a kept unit is exempt) |
+| budget respected                  | Within the configured limits; calls to consulted agents and slice reviewers count                                                                                            |
+| final checks passed on final tree | The last full verification passed on the finished tree                                                                                                                       |
+| final.patch matches the log       | The patch is the one recorded at the end of the run                                                                                                                          |
+| patch rebuilds the verified tree  | Applying the patch to the start commit gives exactly the verified tree                                                                                                       |
+| branch holds the verified tree    | `workloop/<run>` still points at the verified commit                                                                                                                         |
 
 A run passes only when every line passes: `CERTIFIED`. Change the branch after the run and the last line
 reports it moved.

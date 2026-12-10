@@ -37,6 +37,17 @@ A process is data, not code: the engine enforces it and the certificate checks t
 nothing in it may execute. YAML allows comments and readable multi-line instructions, and validation
 reports every mistake with its exact path.
 
+**What is the difference between `standards` and the `engineering-refs` skill?**
+A standard is a rule the agent is held to, and its whole text is in every prompt of the agent that lists
+it. `engineering-refs` ships with the package as a skill: short entries with checked sources, which the
+agent opens only when a decision needs one. Put what must always hold in a standard. Leave reference
+material to the skill.
+
+**How does an agent get information in the middle of a step without sending the run back?**
+List the agents it may consult in `canAsk`. The agent calls `ask_agent` with one question, a read-only
+agent answers, and the first agent keeps working. It counts against the budget, at most 8 calls per
+attempt. A backtrack is for when an earlier output turns out to be wrong.
+
 **Is the agent forced to follow my coding rules?**
 Only the rules you turn into checks. Instructions help; checks decide. A rule you keep repeating in
 reviews is worth a `run` check (a lint rule, a dependency rule, a test).

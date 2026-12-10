@@ -1,0 +1,82 @@
+version: 1
+
+workspace:
+  setup: ["npm ci"]
+
+rules:
+  tests:
+    run: "npm test"
+    message: Fix the code, not the tests.
+
+agents:
+  researcher:
+    model: anthropic/claude-opus-5-5
+    thinking: high
+    tools: [read, grep, find, ls, bash]
+    instructions: |
+      Answer with facts only. Every fact needs a source: file:line, or a command and its output.
+  architect:
+    model: anthropic/claude-opus-5-5
+    thinking: high
+    tools: [read, grep, find, ls]
+    canAsk: [researcher] # ask a fact instead of assuming it
+    instructions: |
+      Design the smallest change that solves the task and split it into small tasks.
+      Each task has `done` commands that exit 0 only when it is done, and acceptance criteria a reviewer can check.
+  builder:
+    model: anthropic/claude-sonnet-5-5
+    tools: [read, grep, find, ls, bash, edit, write]
+    canAsk: [researcher]
+    instructions: |
+      Implement exactly the work item, test first. Keep the diff small.
+      When you need a fact about the code or an API, ask the researcher. Do not guess.
+  reviewer:
+    model: anthropic/claude-opus-5-5
+    thinking: high
+    tools: [read, grep, find, ls, bash]
+    instructions: |
+      Report only problems that cause wrong behavior. Each finding needs a command that FAILS because of it.
+
+processes:
+  team:
+    description: Understand, plan (you approve), build each task with a review before its commit, final review.
+    steps:
+      - id: understand
+        agent: researcher
+        readOnly: true
+        goal: Find the facts the plan will depend on.
+        output:
+          facts: { list: { id: string, claim: string, source: string } }
+
+      - id: plan
+        agent: architect
+        readOnly: true
+        approval: true
+        needs: [understand]
+        goal: Split the task into small, independently checkable tasks.
+        output:
+          tasks: { list: { id: string, goal: string, done: "string[]", acceptance: "string[]" } }
+
+      - id: build
+        agent: builder
+        needs: [understand, plan]
+        forEach: plan.tasks
+        canReturnTo: [understand, plan]
+        reviewEach: { agent: reviewer, maxRounds: 2 } # each task is reviewed before it is committed
+        goal: Implement the work item so its done commands and the tests pass.
+        output:
+          summary: string
+          commit: string
+        checks: [{ use: tests }]
+
+      - id: review
+        agent: reviewer
+        readOnly: true
+        approval: true
+        needs: [plan]
+        review: { fixStep: build, maxRounds: 2 }
+        goal: Review all changes of this run against the plan.
+        output:
+          findings: { list: { file: string, line: number, problem: string, command: string } }
+
+defaultProcess: team
