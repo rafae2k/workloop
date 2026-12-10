@@ -23,6 +23,8 @@ export interface FakeAction {
   waitMs?: number;
   /** Run a shell command in the worktree, like an agent's bash tool (no guard: tests the engine's own checks). */
   shell?: string;
+  /** Consult other agents first, like the ask_agent tool; the answers are recorded in `answers`. */
+  askAgents?: { agent: string; question: string }[];
   /** Pretend usage, to exercise token and cost budgets. */
   usage?: { tokens: number; costUsd: number };
 }
@@ -32,6 +34,7 @@ export type FakeScript = Record<string, FakeAction[]>;
 export class FakeAgent implements AgentRunner {
   readonly kind = "fake" as const;
   readonly calls: { key: string; prompt: string; system: string }[] = [];
+  readonly answers: string[] = [];
   private readonly script: FakeScript;
   private readonly cursor = new Map<string, number>();
 
@@ -40,9 +43,10 @@ export class FakeAgent implements AgentRunner {
   }
 
   async run(request: AgentRequest): Promise<AgentResult> {
-    const key = request.itemId ? `${request.stepId}#${request.itemId}` : request.stepId;
+    const own = request.itemId ? `${request.stepId}#${request.itemId}` : request.stepId;
+    const key = request.role ? `${request.role}:${request.agentName}` : own;
     this.calls.push({ key, prompt: request.prompt, system: request.system });
-    const list = this.script[key] ?? this.script[request.stepId] ?? [];
+    const list = this.script[key] ?? (request.role ? [] : (this.script[request.stepId] ?? []));
     const index = this.cursor.get(key) ?? 0;
     this.cursor.set(key, index + 1);
     const action = list[Math.min(index, list.length - 1)];
@@ -77,6 +81,8 @@ export class FakeAgent implements AgentRunner {
       await writeFile(full, content);
     }
     for (const file of action.delete ?? []) await rm(path.join(request.cwd, file), { force: true });
+    for (const ask of action.askAgents ?? [])
+      this.answers.push((await request.helpers?.ask(ask.agent, ask.question)) ?? "(no helpers)");
     if (action.shell) await shell(action.shell, request.cwd, 120);
     if (action.error) return { ...base, kind: "error", message: action.error };
     if (action.ask) return { ...base, kind: "ask", question: action.ask };

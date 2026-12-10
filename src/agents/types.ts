@@ -20,6 +20,10 @@ export interface AgentRequest {
   signal?: AbortSignal;
   /** Called with a short line for each tool the agent starts (live progress). */
   onActivity?: (line: string) => void;
+  /** Other agents this one may consult; `ask` resolves to the answer, or to why there is none. */
+  helpers?: { agents: string[]; ask(agent: string, question: string): Promise<string> };
+  /** How the engine uses this call when it is not the step's own agent. */
+  role?: "helper" | "slice-review";
 }
 
 export type AgentOutcome =

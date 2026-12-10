@@ -38,6 +38,7 @@ agents:
     standards: [code-design, testing] # rules put in full into every prompt (see standards/)
     mcp: [] # MCP servers from your Pi config whose tools this agent gets, e.g. [exa]
     blockCommands: ['\bwrangler\b', '\.envrc'] # bash commands (regex) this agent may not run
+    canAsk: [researcher] # agents this one may consult while it works (read-only); see below
     instructions: | # its role, in a few lines
       Implement exactly the work item, test first. Keep the diff small.
 ```
@@ -62,6 +63,12 @@ fails: an agent without its search tool answers from memory, which must not pass
 deploying) cannot be reverted, so give such servers to agents you trust with them. Agents without `edit` and `write` can still change
 files through `bash`; mark such steps `readOnly: true` and workloop reverts any change.
 
+`canAsk` gives the agent an `ask_agent` tool: while it works it can put one precise question to another
+agent, for example a builder asking the researcher how an API responds. The consulted agent runs with its
+own model, tools and MCP servers, is read-only (a change it makes is reverted), cannot consult further, and
+its calls count against the budget. At most 8 calls per attempt. Use it so that missing information is a
+question, not a guess and not a backtrack.
+
 ## Steps
 
 ```yaml
@@ -84,6 +91,7 @@ processes:
         commit: true # false: leave the changes for the next step's commit
         approval: false # true: pause for you after this step
         review: { fixStep: build, maxRounds: 2 } # only on review steps; see below
+        reviewEach: { agent: reviewer, maxRounds: 2 } # review each unit right after its checks pass
 ```
 
 | Field         | Meaning                                                                                     |
@@ -96,10 +104,20 @@ processes:
 | `commit`      | `false` on a step whose changes should not be committed alone, like a failing reproduction. |
 | `approval`    | The run pauses after this step until you approve or send it back.                           |
 | `review`      | Marks a review step. Proven findings go back to `fixStep`, at most `maxRounds` times.       |
+| `reviewEach`  | Reviews each unit before its commit. Proven findings go back to the same unit.              |
 
 A review step must be `readOnly: true` and declare
 `findings: { list: { file: string, line: number, problem: string, command: string } }`. A finding counts
 only when its `command` fails in the worktree.
+
+`reviewEach` puts the review next to the work: after a unit's checks pass and before it is committed, the
+named agent reviews that unit's diff. A finding counts only when its `command` fails; proven findings go
+back to the same unit as feedback, at most `maxRounds` times, then the run blocks with the proof. It does
+not use the backtrack budget. A final `review` step can still look at the whole change.
+
+When a run goes back to an earlier step, a `forEach` step after it does not start over: a unit whose work
+item is unchanged in the revised plan, and whose checks still pass on the current tree, is kept. Changed or
+new items are built. A review that sends findings to its `fixStep` rebuilds every item of that step.
 
 ### Output types
 

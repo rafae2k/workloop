@@ -20,10 +20,15 @@ export interface UnitRecord {
   startTree?: string;
   doneTree?: string;
   checks?: CheckResult[];
+  /** The work item this unit built, in canonical JSON: an unchanged item can be kept after a backtrack. */
+  definition?: string;
+  sliceReviewRounds?: number;
 }
 
 export interface StepRecord extends UnitRecord {
   items?: Record<string, UnitRecord>;
+  /** Units finished before a backtrack to an earlier step; kept when the revised plan repeats the item and its checks still pass. */
+  previousItems?: Record<string, UnitRecord>;
   reviewRounds: number;
 }
 

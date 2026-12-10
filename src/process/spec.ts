@@ -60,6 +60,8 @@ export interface Step {
   forEach?: { step: string; field: string };
   /** Reviewer step: proven findings send the run back to fixStep. */
   review?: { fixStep: string; maxRounds: number };
+  /** Review each unit of this step right after its checks pass; proven findings go back to the same unit. */
+  reviewEach?: { agent: string; maxRounds: number };
 }
 
 export interface Agent {
@@ -73,6 +75,8 @@ export interface Agent {
   mcp: string[];
   /** Regular expressions; a bash command matching any of them is blocked for this agent. */
   blockCommands: RegExp[];
+  /** Agents this one may consult while it works (read-only, e.g. a researcher). */
+  canAsk: string[];
   instructions: string;
 }
 
@@ -308,6 +312,7 @@ function parseAgent(r: Reader, raw: unknown, path: string): Agent {
     "standards",
     "mcp",
     "blockCommands",
+    "canAsk",
     "instructions",
   ]);
   const model = r.str(o.model, `${path}.model`);
@@ -330,6 +335,7 @@ function parseAgent(r: Reader, raw: unknown, path: string): Agent {
         return [];
       }
     }),
+    canAsk: r.strList(o.canAsk, `${path}.canAsk`),
     instructions: o.instructions === undefined ? "" : r.str(o.instructions, `${path}.instructions`),
   };
 }
@@ -350,6 +356,7 @@ function parseStep(r: Reader, raw: unknown, path: string, rules: Record<string, 
     "maxAttempts",
     "forEach",
     "review",
+    "reviewEach",
   ]);
   const id = r.str(o.id, `${path}.id`);
   r.id(id, `${path}.id`);
@@ -384,12 +391,29 @@ function parseStep(r: Reader, raw: unknown, path: string, rules: Record<string, 
       maxRounds: r.num(rv.maxRounds, `${path}.review.maxRounds`, 2),
     };
   }
+  if (o.reviewEach !== undefined) {
+    const rv = r.obj(o.reviewEach, `${path}.reviewEach`) ?? {};
+    r.keys(rv, `${path}.reviewEach`, ["agent", "maxRounds"]);
+    step.reviewEach = {
+      agent: r.str(rv.agent, `${path}.reviewEach.agent`),
+      maxRounds: r.num(rv.maxRounds, `${path}.reviewEach.maxRounds`, 2),
+    };
+  }
   return step;
 }
 
 /** Cross-references between steps, agents and outputs. Order matters: a step may only use earlier steps. */
 function checkReferences(r: Reader, config: Config): void {
   const agentNames = Object.keys(config.agents);
+  for (const [name, agent] of Object.entries(config.agents)) {
+    for (const other of agent.canAsk) {
+      if (!config.agents[other] || other === name)
+        r.fail(
+          `agents.${name}.canAsk`,
+          `"${other}" must be another defined agent. Defined agents: ${agentNames.join(", ")}`,
+        );
+    }
+  }
   for (const [name, proc] of Object.entries(config.processes)) {
     const seen = new Map<string, Step>();
     const ids = proc.steps.map((s) => s.id);
@@ -442,6 +466,18 @@ function checkReferences(r: Reader, config: Config): void {
             `a review step needs output findings: { list: { file, line, problem, command } }`,
           );
         if (!step.readOnly) r.fail(`${p}.readOnly`, "a review step must be readOnly: true");
+      }
+      if (step.reviewEach) {
+        if (!config.agents[step.reviewEach.agent])
+          r.fail(
+            `${p}.reviewEach.agent`,
+            `unknown agent "${step.reviewEach.agent}". Defined agents: ${agentNames.join(", ") || "(none)"}`,
+          );
+        if (step.readOnly || step.review)
+          r.fail(
+            `${p}.reviewEach`,
+            "reviewEach is for steps that change files, not readOnly or review steps",
+          );
       }
       for (const check of step.checks) {
         if (check.kind === "run" && check.fromOutput) {

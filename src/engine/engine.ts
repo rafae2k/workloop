@@ -20,6 +20,7 @@ import {
   uncommit,
 } from "../workspace/git.ts";
 import { CheckMutatedTree, runChecks } from "./checks.ts";
+import { helpersFor, proveFindings, reviewSlice } from "./side-agents.ts";
 import { readStandards } from "../process/standards.ts";
 import { promptFor, systemFor } from "./prompt.ts";
 import {
@@ -50,6 +51,8 @@ export interface Run {
   current?: AbortController;
   /** Set by a human to pause the run at the next safe point. */
   stopRequested?: boolean;
+  /** Orders the bookkeeping of side agents (helpers, slice reviews) that ran at the same time. */
+  sideQueue?: Promise<void>;
 }
 
 /** Queue a human message for the run; with `interrupt`, the agent working now stops and retries with it. */
@@ -186,6 +189,10 @@ function rewind(state: RunState, proc: ProcessDef, target: number, upTo: number)
   for (let i = target; i <= upTo && i < proc.steps.length; i++) {
     const step = proc.steps[i] as Step;
     const rec = state.steps[step.id] ?? emptyStep();
+    // The target step is redone on purpose. Later steps only follow a revised plan: what they
+    // already built is kept when the plan repeats the item and its checks still pass.
+    const finished = Object.entries(rec.items ?? {}).filter(([, r]) => r.status === "done");
+    const kept = i > target ? { ...rec.previousItems, ...Object.fromEntries(finished) } : {};
     state.steps[step.id] = {
       status: "stale",
       attempts: 0,
@@ -193,6 +200,7 @@ function rewind(state: RunState, proc: ProcessDef, target: number, upTo: number)
       reviewRounds: rec.reviewRounds,
       previousOutput: rec.output ?? rec.previousOutput,
       items: {},
+      ...(Object.keys(kept).length ? { previousItems: kept } : {}),
     };
   }
   state.cursor = { step: target, item: 0 };
@@ -273,9 +281,67 @@ export async function advance(deps: EngineDeps, run: Run): Promise<void> {
     const itemId = String(item.id);
     rec.items ??= {};
     const unitRec = (rec.items[itemId] ??= { status: "pending", attempts: 0, malformed: 0 });
+    unitRec.definition = canonical(item);
     unit = { step, rec, unit: unitRec, key: `${step.id}#${itemId}`, itemId, item };
+    const previous = rec.previousItems?.[itemId];
+    if (previous) {
+      delete rec.previousItems?.[itemId];
+      if (previous.definition === unitRec.definition && (await keepUnit(run, proc, unit, previous))) return;
+    }
   }
   return attempt(deps, run, proc, unit);
+}
+
+/** Stable JSON: the same work item compares equal however the agent ordered its fields. */
+function canonical(value: unknown): string {
+  return JSON.stringify(value, (_key, v: unknown) =>
+    v && typeof v === "object" && !Array.isArray(v)
+      ? Object.fromEntries(Object.entries(v).sort(([a], [b]) => a.localeCompare(b)))
+      : v,
+  );
+}
+
+function unitChecks(step: Step, item: Record<string, unknown> | undefined): Check[] {
+  const done = Array.isArray(item?.done) ? item.done.filter((d): d is string => typeof d === "string") : [];
+  return [
+    ...step.checks,
+    ...done.map((run): Check => ({ kind: "run", name: run, run, expect: "pass", timeoutSec: 900 })),
+  ];
+}
+
+/**
+ * After a backtrack, a unit whose work item did not change is not rebuilt: its checks run again on
+ * the current tree and, when they pass, its earlier result stands. Returns false to build it anew.
+ */
+async function keepUnit(run: Run, proc: ProcessDef, u: Unit, previous: UnitRecord): Promise<boolean> {
+  const { state, store } = run;
+  const tree = await treeHash(state.worktree);
+  // A test-first check (expect: fail) already held when the unit was built; it cannot hold again.
+  const checks = unitChecks(u.step, u.item).filter((c) => !(c.kind === "run" && c.expect === "fail"));
+  let results: CheckResult[];
+  try {
+    results = await runChecks(checks, {
+      worktree: state.worktree,
+      baseCommit: state.baseCommit,
+      startTree: tree,
+      outputs: { ...outputsSoFar(state, proc), [u.step.id]: previous.output },
+    });
+  } catch (error) {
+    if (error instanceof CheckMutatedTree) return false;
+    throw error;
+  }
+  if (results.some((r) => !r.ok)) return false;
+  await store.event("checks", {
+    step: u.step.id,
+    item: u.itemId,
+    tree,
+    results: results.map((r) => ({ name: r.name, ok: r.ok, ms: r.ms })),
+  });
+  Object.assign(u.unit, { status: "done", output: previous.output, doneTree: tree, checks: results });
+  await store.event("unit_done", { step: u.step.id, item: u.itemId, tree, kept: true });
+  run.state.notes.push(`${u.key}: kept from before the backtrack (same work item, checks pass)`);
+  state.cursor.item += 1;
+  return true;
 }
 
 async function attempt(deps: EngineDeps, run: Run, proc: ProcessDef, u: Unit): Promise<void> {
@@ -299,9 +365,8 @@ async function attempt(deps: EngineDeps, run: Run, proc: ProcessDef, u: Unit): P
   const stepIndex = proc.steps.indexOf(step);
   const returnTargets = step.canReturnTo;
   const inputs = Object.fromEntries(step.needs.map((n) => [n, state.steps[n]?.output]));
-  const itemChecks = Array.isArray(u.item?.done)
-    ? (u.item.done as unknown[]).filter((d): d is string => typeof d === "string")
-    : [];
+  const checks = unitChecks(step, u.item);
+  const itemChecks = checks.slice(step.checks.length).map((c) => c.name);
   const feedback = state.feedback[u.key] ?? (u.itemId ? state.feedback[step.id] : undefined);
   const messages = run.inbox?.splice(0) ?? [];
   if (messages.length)
@@ -314,6 +379,7 @@ async function attempt(deps: EngineDeps, run: Run, proc: ProcessDef, u: Unit): P
   deps.log?.(`▸ ${u.key} attempt ${unit.attempts}/${step.maxAttempts} (${step.agent})`);
 
   state.usage.agentCalls += 1;
+  run.current = new AbortController();
   const result = await deps.agent.run({
     runId: state.runId,
     stepId: step.id,
@@ -323,6 +389,7 @@ async function attempt(deps: EngineDeps, run: Run, proc: ProcessDef, u: Unit): P
     cwd: state.worktree,
     repo: state.repo,
     system: systemFor(agent, step, proc, returnTargets),
+    helpers: helpersFor(deps, run, step, u.itemId, () => budgetProblem(deps.config, state)),
     prompt: promptFor({
       task: state.task,
       step,
@@ -341,7 +408,7 @@ async function attempt(deps: EngineDeps, run: Run, proc: ProcessDef, u: Unit): P
     output: step.output,
     returnTargets,
     logFile: store.agentLog(logName),
-    signal: (run.current = new AbortController()).signal,
+    signal: run.current.signal,
     onActivity: deps.onActivity ? (line) => deps.onActivity?.(u.key, line) : undefined,
   });
   run.current = undefined;
@@ -449,10 +516,6 @@ async function attempt(deps: EngineDeps, run: Run, proc: ProcessDef, u: Unit): P
   unit.malformed = 0;
   const output = (result as { output: Record<string, unknown> }).output;
 
-  const checks: Check[] = [
-    ...step.checks,
-    ...itemChecks.map((run): Check => ({ kind: "run", name: run, run, expect: "pass", timeoutSec: 900 })),
-  ];
   let results: CheckResult[];
   try {
     results = await runChecks(checks, {
@@ -486,6 +549,38 @@ async function attempt(deps: EngineDeps, run: Run, proc: ProcessDef, u: Unit): P
   if (step.review) {
     const handled = await handleReview(deps, run, proc, step, output);
     if (handled) return;
+  }
+
+  if (step.reviewEach) {
+    run.current = new AbortController();
+    const review = await reviewSlice(
+      deps,
+      run,
+      step,
+      { key: u.key, itemId: u.itemId, item: u.item, startTree: unit.startTree, tree: checkedTree },
+      output,
+    );
+    run.current = undefined;
+    if (review.kind === "failed") return block(run, review.reason);
+    if (review.kind === "interrupted") {
+      unit.attempts -= 1;
+      return;
+    }
+    if (review.kind === "findings") {
+      const rounds = unit.sliceReviewRounds ?? 0;
+      if (rounds >= step.reviewEach.maxRounds)
+        return block(
+          run,
+          `${u.key} still has ${review.proven.length} proven review finding(s) after ${rounds} fix round(s):\n${review.proven.join("\n\n")}`,
+        );
+      unit.sliceReviewRounds = rounds + 1;
+      // A fix round is not a failed attempt: it must not use up the attempts meant for failing checks.
+      unit.attempts -= 1;
+      state.feedback[u.key] =
+        `Your change passed the checks, but the reviewer found problems that workloop reproduced. Fix them:\n\n${review.proven.join("\n\n")}`;
+      deps.log?.(`  ↩ ${u.key}: ${review.proven.length} proven review finding(s)`);
+      return;
+    }
   }
 
   if (state.branch && !step.readOnly && step.commit) {
@@ -608,14 +703,6 @@ async function doneCommandProblems(
   return problems;
 }
 
-/**
- * A proof must fail because of the problem, not because the command itself is broken: a missing
- * program (126/127) or a failed `cd` proves nothing.
- */
-function couldNotRun(code: number, stderr: string): boolean {
-  return code === 126 || code === 127 || /\bcd: [^\n]*(no such file|not a directory|can't cd)/i.test(stderr);
-}
-
 /** Proven findings (their command fails) go back to the fix step; unproven ones become notes. */
 async function handleReview(
   deps: EngineDeps,
@@ -628,30 +715,7 @@ async function handleReview(
   const review = step.review;
   if (!review) return false;
   const findings = (Array.isArray(output.findings) ? output.findings : []) as Record<string, unknown>[];
-  const proven: string[] = [];
-  const unproven: string[] = [];
-  for (const f of findings) {
-    const label = `${String(f.file)}:${String(f.line)} ${String(f.problem)}`;
-    const command = typeof f.command === "string" ? f.command.trim() : "";
-    if (!command || /^(false|exit\s+[1-9]\d*|true)$/.test(command)) {
-      unproven.push(label);
-      continue;
-    }
-    const before = await treeHash(state.worktree);
-    const result = await shell(command, state.worktree, 300);
-    if ((await treeHash(state.worktree)) !== before) {
-      await restoreTree(state.worktree, before);
-      unproven.push(`${label} (proof command modified files; ignored)`);
-    } else if (couldNotRun(result.code, result.stderr)) {
-      unproven.push(`${label} (proof command could not run: ${tail(result.stderr.trim(), 200)})`);
-    } else if (result.code !== 0) {
-      proven.push(
-        `${label}\nreproduce: ${command}\n${tail(`${result.stdout}\n${result.stderr}`.trim(), 1200)}`,
-      );
-    } else {
-      unproven.push(`${label} (proof command passed)`);
-    }
-  }
+  const { proven, unproven } = await proveFindings(state.worktree, findings);
   state.notes.push(...unproven.map((n) => `unproven review note: ${n}`));
   await store.event("review", { step: step.id, proven: proven.length, unproven: unproven.length });
   if (proven.length === 0) return false;

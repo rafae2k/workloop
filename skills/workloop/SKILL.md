@@ -47,6 +47,7 @@ agents:
     skills: [] # Pi skill names to load for this agent
     mcp: [exa] # MCP servers (from ~/.pi/agent/mcp.json or mcp-adapter.json) whose tools this agent gets
     blockCommands: ['\bwrangler\b'] # regexes; matching bash commands are blocked for this agent
+    canAsk: [researcher] # agents this one may consult mid-work with ask_agent (read-only, counted in the budget)
     instructions: | # the role, in a few lines
       ...
 processes:
@@ -77,6 +78,7 @@ processes:
         maxAttempts: 3
         forEach: design.tasks # run once per item (items need id and goal; optional done: [commands])
         review: { fixStep: build, maxRounds: 2 } # reviewer step: needs output findings {file, line, problem, command}
+        reviewEach: { agent: reviewer, maxRounds: 2 } # on a build step: review each unit before its commit; proven findings go back to it
 defaultProcess: dev
 ```
 
@@ -85,6 +87,7 @@ How the engine treats agents:
 - Agents finish by calling `submit`; claims in text are ignored. Checks run on the host after submit.
 - A reviewer finding counts only if its `command` fails in the worktree; others become notes.
 - `return_to_step` reopens an earlier step with the evidence; later steps rerun and need re-approval.
+- After a return, work items the revised plan leaves unchanged, whose checks still pass, are kept, not rebuilt.
 - Final verification reruns every pass-expected check on the final tree before `final.patch` is written.
 
 Writing good checks (the part that decides quality):

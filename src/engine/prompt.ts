@@ -33,6 +33,10 @@ export function systemFor(agent: Agent, step: Step, proc: ProcessDef, returnTarg
     lines.push(
       `If you find concrete evidence that the output of an earlier step (${returnTargets.join(", ")}) is wrong, call \`return_to_step\` with that evidence instead of working around it. workloop will reopen that step.`,
     );
+  if (agent.canAsk.length)
+    lines.push(
+      `When you lack a fact (how an API behaves, what the data looks like, which pattern the repo uses), consult another agent with \`ask_agent\` instead of guessing: ${agent.canAsk.join(", ")}. Ask one precise question per call; several calls can run at the same time. Use it when reading the code yourself would not answer it.`,
+    );
   lines.push(
     "If you cannot continue without a decision only a human can make, call `ask_human` with one precise question.",
   );

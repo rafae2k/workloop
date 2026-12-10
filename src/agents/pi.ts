@@ -251,6 +251,27 @@ export class PiAgent implements AgentRunner {
         },
       }),
     ];
+    const helpers = request.helpers;
+    if (helpers) {
+      tools.push(
+        defineTool({
+          name: "ask_agent",
+          label: "Ask another agent",
+          description:
+            "Consult another agent of this run with one precise question (a fact you need, with its source). " +
+            "It works read-only and returns its answer. You keep working after it answers.",
+          parameters: Type.Object({
+            agent: Type.Union(helpers.agents.map((a) => Type.Literal(a))),
+            question: Type.String({
+              description: "One precise question, with the context needed to answer it",
+            }),
+          }),
+          async execute(_id, params) {
+            return terminal(await helpers.ask(params.agent, params.question));
+          },
+        }),
+      );
+    }
     if (request.returnTargets.length) {
       tools.push(
         defineTool({

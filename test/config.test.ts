@@ -69,7 +69,7 @@ describe("config validation names the path and the valid options", () => {
     const found = problems(yaml);
     assert.ok(
       found.includes(
-        "agents.builder.temperature: unknown field. Valid fields: model, thinking, tools, skills, standards, mcp, blockCommands, instructions",
+        "agents.builder.temperature: unknown field. Valid fields: model, thinking, tools, skills, standards, mcp, blockCommands, canAsk, instructions",
       ),
       found.join("\n"),
     );

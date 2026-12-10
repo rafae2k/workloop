@@ -78,6 +78,7 @@ export async function certify(config: Config, runDir: string, state: RunState): 
   const violations: string[] = [];
   const lastChecks = new Map<string, RunEvent>();
   const attemptTree = new Map<string, string>();
+  const sliceReviewed = new Map<string, string>();
   let agentCalls = 0;
   for (const e of events) {
     const key = e.item ? `${String(e.step)}#${String(e.item)}` : String(e.step);
@@ -86,7 +87,11 @@ export async function certify(config: Config, runDir: string, state: RunState): 
         attemptTree.set(key, String(e.tree));
         break;
       case "agent_finished":
+      case "side_agent_finished":
         agentCalls += 1;
+        break;
+      case "slice_review":
+        if (e.proven === 0) sliceReviewed.set(key, String(e.tree));
         break;
       case "checks":
         lastChecks.set(key, e);
@@ -98,6 +103,8 @@ export async function certify(config: Config, runDir: string, state: RunState): 
         if (!e.item && step?.forEach) break;
         if (!checks || checks.tree !== e.tree || !checks.results.every((r) => r.ok))
           violations.push(`${key} finished without passing checks on its tree`);
+        if (step?.reviewEach && !e.kept && sliceReviewed.get(key) !== e.tree)
+          violations.push(`${key} finished without a clean slice review of its tree`);
         if (step?.readOnly && attemptTree.get(key) !== e.tree)
           violations.push(`${key} is read-only but its tree changed`);
         break;
