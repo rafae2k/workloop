@@ -203,6 +203,15 @@ function parseScalar(r: Reader, raw: unknown, path: string): { type: ScalarType;
   return { type, optional };
 }
 
+/** Output fields become tool parameters, and providers only accept plain names there. */
+function fieldName(r: Reader, name: string, path: string): void {
+  if (/^[A-Za-z_][A-Za-z0-9_]*$/.test(name)) return;
+  const hint = name.endsWith("?")
+    ? ` To make it optional put the ? on the type: \`${name.slice(0, -1)}: string?\`, or \`optional: true\` on a list.`
+    : "";
+  r.fail(path, `"${name}" is not a valid field name (letters, digits, underscore).${hint}`);
+}
+
 function parseOutput(r: Reader, raw: unknown, path: string): OutputSpec {
   if (raw === undefined) return {};
   const o = r.obj(raw, path);
@@ -210,13 +219,16 @@ function parseOutput(r: Reader, raw: unknown, path: string): OutputSpec {
   const spec: OutputSpec = {};
   for (const [name, value] of Object.entries(o)) {
     const p = `${path}.${name}`;
+    fieldName(r, name, p);
     if (value && typeof value === "object" && !Array.isArray(value)) {
       const v = value as Obj;
       r.keys(v, p, ["list", "optional"]);
       const itemsObj = r.obj(v.list, `${p}.list`);
       const items: FieldSpec["items"] = {};
-      for (const [field, t] of Object.entries(itemsObj ?? {}))
+      for (const [field, t] of Object.entries(itemsObj ?? {})) {
+        fieldName(r, field, `${p}.list.${field}`);
         items[field] = parseScalar(r, t, `${p}.list.${field}`);
+      }
       spec[name] = { type: "list", optional: r.bool(v.optional, `${p}.optional`, false), items };
     } else {
       spec[name] = parseScalar(r, value, p);

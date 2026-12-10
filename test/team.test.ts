@@ -282,3 +282,15 @@ describe("each unit is reviewed before it is committed", () => {
     );
   });
 });
+
+test("an output field named with ? is rejected with how to make it optional", () => {
+  const bad = DEV_PROCESS.replace("          summary: string", "          summary?: string");
+  assert.throws(
+    () => parseConfigText(bad, "w.yaml"),
+    (error: unknown) =>
+      error instanceof ConfigError &&
+      error.problems.some(
+        (p) => p.includes('"summary?" is not a valid field name') && p.includes("summary: string?"),
+      ),
+  );
+});
