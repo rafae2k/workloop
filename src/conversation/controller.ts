@@ -51,7 +51,7 @@ interface Entry {
   driving?: Promise<void>;
 }
 
-export type MessageMode = "note" | "redirect" | "stop" | "resume";
+export type MessageMode = "send" | "stop" | "resume";
 
 export class ProcessController {
   private readonly options: ControllerOptions;
@@ -155,10 +155,9 @@ export class ProcessController {
     }
     if (status === "paused" && run.state.pause?.kind !== "stopped")
       return "The run is waiting for a decision; use process_decide (approve / reject with the instruction / answer).";
-    sendToRun(run, text, mode === "redirect");
-    return mode === "redirect"
-      ? "Sent. The agent working now was interrupted and will retry with the instruction (the attempt does not count)."
-      : "Queued for the next agent attempt.";
+    return sendToRun(run, text) === "live"
+      ? "Delivered to the agent working now; it adjusts its work without starting over."
+      : "No agent is working right now; the next agent attempt gets it.";
   }
 
   async decide(
@@ -456,7 +455,7 @@ export function describeConfig(config: Config, runs: RunState[]): string {
     "",
     "How to work:",
     "- When the user asks for work that fits a process, pick the process, say which one in one line, and call process_start with the task in the user's words plus the context they gave. Do not do that work yourself: file changes from this conversation are blocked unless the user runs /workloop-direct.",
-    "- While a run works, keep talking. Show progress with process_status when asked. Pass the user's instructions to the running agents with process_message: mode note (next attempt), redirect (interrupt the agent now and retry with it), stop (pause), resume.",
+    "- While a run works, keep talking. Show progress with process_status when asked. Pass the user's instructions, and findings that change the work (for example from agent_spawn), to the run with process_message mode send: the agent working now gets it in its session and keeps its work. stop pauses the run; resume continues it, and the agent cleans up what a stopped attempt left behind.",
     "- A [workloop] message is hidden from the user and already holds the step output and the diff: do not call process_status for it. When it says a run paused, explain in a few short lines what the user must decide (show the key parts of the step output), then call process_decide without a decision: it shows the user the choices. Do not list the choices yourself. If the user picks writing in the chat, talk it through; when their message says what they want, call process_decide with it (they confirm in a dialog), and if it could mean either approve or send back, call process_decide without a decision again. Never decide or approve for the user.",
     "- When a run finishes, summarize what changed and the checks in a few lines, and offer process_apply.",
     "- If no process fits, say so, then either do it directly or offer to add a process (skill: workloop).",

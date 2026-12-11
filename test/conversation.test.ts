@@ -1,7 +1,10 @@
 import assert from "node:assert/strict";
+import { readdir, readFile } from "node:fs/promises";
+import path from "node:path";
 import { describe, test } from "node:test";
 import { type FakeScript, FakeAgent } from "../src/agents/fake.ts";
 import { type ConversationUi, ProcessController } from "../src/conversation/controller.ts";
+import { runsDirFor } from "../src/engine/state.ts";
 import { DEV_PROCESS, FACT, PLAN, SUM_FIXED, happyScript, makeRepo, useTempHome } from "./helpers.ts";
 
 class FakeUi implements ConversationUi {
@@ -156,33 +159,70 @@ describe("conversation: a chat session drives processes", () => {
     );
   });
 
-  test("redirect interrupts the agent working now; it retries with the message and the attempt does not count", async () => {
-    const script = happyScript();
-    script.research = [{ waitMs: 10_000, submit: FACT }, { submit: FACT }];
-    const { controller, agent } = await setup(script);
-    await controller.start("Make sum() add.");
-    while (agent.calls.length === 0) await new Promise((r) => setTimeout(r, 20));
-    assert.match(await controller.message("Look at src/sum.js first", "redirect"), /interrupted/);
-    const state = await controller.settled();
-    assert.equal(state.pause?.step, "design");
-    assert.equal(agent.calls.filter((c) => c.key === "research").length, 2);
-    assert.match(
-      agent.calls[1]?.prompt ?? "",
-      /Message from the human while you work \(follow it\):\nLook at src\/sum\.js first/,
-    );
-    assert.equal(state.steps.research?.attempts, 1);
-  });
-
-  test("a note is delivered at the next attempt without interrupting", async () => {
+  test("send reaches the agent working now in its session: no restart, no extra attempt", async () => {
     const script = happyScript();
     script.research = [{ waitMs: 300, submit: FACT }];
     const { controller, agent } = await setup(script);
     await controller.start("Make sum() add.");
     while (agent.calls.length === 0) await new Promise((r) => setTimeout(r, 20));
-    await controller.message("Keep the diff tiny", "note");
-    await controller.settled();
+    assert.match(
+      await controller.message("Look at src/sum.js first", "send"),
+      /Delivered to the agent working now/,
+    );
+    const state = await controller.settled();
+    assert.equal(state.pause?.step, "design");
     assert.equal(agent.calls.filter((c) => c.key === "research").length, 1);
-    assert.match(agent.calls[1]?.prompt ?? "", /Keep the diff tiny/, "design receives the note");
+    assert.deepEqual(agent.live, [{ key: "research", text: "Look at src/sum.js first" }]);
+    assert.equal(state.steps.research?.attempts, 1);
+    const events = await readFile(path.join(runsDirFor(state.repo), state.runId, "events.jsonl"), "utf8");
+    assert.match(events, /"type":"human_message".*"delivered":"live"/);
+  });
+
+  test("send with no agent working goes to the next attempt", async () => {
+    const script = happyScript();
+    script.research = [{ waitMs: 10_000, submit: FACT }, { submit: FACT }];
+    const { controller, agent } = await setup(script);
+    await controller.start("Make sum() add.");
+    while (agent.calls.length === 0) await new Promise((r) => setTimeout(r, 20));
+    await controller.message("", "stop");
+    await controller.settled();
+    assert.match(await controller.message("Keep the diff tiny", "send"), /next agent attempt gets it/);
+    await controller.message("", "resume");
+    await controller.settled();
+    assert.match(agent.calls[1]?.prompt ?? "", /Keep the diff tiny/);
+  });
+
+  test("a stopped attempt's leftovers are saved as a patch and the next attempt is told to clean them up", async () => {
+    const script = happyScript();
+    script["build#T1"] = [
+      {
+        draft: { "scratch.txt": "debug", "src/sum.js": "half done" },
+        waitMs: 10_000,
+        submit: { summary: "x" },
+      },
+      { write: { "src/sum.js": SUM_FIXED }, delete: ["scratch.txt"], submit: { summary: "fixed" } },
+    ];
+    const { controller, agent } = await setup(script);
+    await controller.start("Make sum() add.");
+    await controller.settled();
+    await controller.humanDecision("approve");
+    while (!agent.calls.some((c) => c.key === "build#T1")) await new Promise((r) => setTimeout(r, 20));
+    await new Promise((r) => setTimeout(r, 100));
+    await controller.message("", "stop");
+    const stopped = await controller.settled();
+    const dir = path.join(runsDirFor(stopped.repo), stopped.runId);
+    const saved = (await readdir(dir)).filter((f) => f.startsWith("stopped-"));
+    assert.equal(saved.length, 1);
+    assert.match(await readFile(path.join(dir, saved[0] ?? ""), "utf8"), /scratch\.txt[\s\S]*\+debug/);
+    await controller.message("", "resume");
+    const after = await controller.settled();
+    assert.equal(after.pause?.step, "review");
+    const retry = agent.calls.filter((c) => c.key === "build#T1")[1]?.prompt ?? "";
+    assert.match(
+      retry,
+      /stopped before it finished and left these changes[\s\S]*A scratch\.txt[\s\S]*M src\/sum\.js/,
+    );
+    assert.equal(after.steps.build?.items?.T1?.attempts, 1, "the stopped attempt does not count");
   });
 
   test("stop pauses the run; resume (confirmed) continues with the user's message", async () => {

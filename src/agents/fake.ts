@@ -10,6 +10,8 @@ import type { AgentRequest, AgentResult, AgentRunner } from "./types.ts";
  */
 export interface FakeAction {
   write?: Record<string, string>;
+  /** Written before `waitMs`, so a stopped attempt leaves them behind. */
+  draft?: Record<string, string>;
   delete?: string[];
   submit?: Record<string, unknown>;
   return?: { to: string; reason: string; evidence: string };
@@ -35,6 +37,8 @@ export class FakeAgent implements AgentRunner {
   readonly kind = "fake" as const;
   readonly calls: { key: string; prompt: string; system: string }[] = [];
   readonly answers: string[] = [];
+  /** Human messages received in a live session, per step key. */
+  readonly live: { key: string; text: string }[] = [];
   private readonly script: FakeScript;
   private readonly cursor = new Map<string, number>();
 
@@ -64,7 +68,12 @@ export class FakeAgent implements AgentRunner {
     if (!action) return { ...base, kind: "error", message: `fake script has no action for ${key}` };
     if (action.crash) throw new Error(`simulated crash in ${key}`);
     request.onActivity?.(`fake: ${Object.keys(action).join(", ")}`);
+    await writeFiles(request.cwd, action.draft);
     if (action.waitMs) {
+      request.liveMessages?.((text) => {
+        this.live.push({ key, text });
+        return true;
+      });
       const interrupted = await new Promise<boolean>((resolve) => {
         if (request.signal?.aborted) return resolve(true);
         const timer = setTimeout(() => resolve(false), action.waitMs);
@@ -73,13 +82,10 @@ export class FakeAgent implements AgentRunner {
           resolve(true);
         });
       });
+      request.liveMessages?.(undefined);
       if (interrupted) return { ...base, kind: "interrupted" };
     }
-    for (const [file, content] of Object.entries(action.write ?? {})) {
-      const full = path.join(request.cwd, file);
-      await mkdir(path.dirname(full), { recursive: true });
-      await writeFile(full, content);
-    }
+    await writeFiles(request.cwd, action.write);
     for (const file of action.delete ?? []) await rm(path.join(request.cwd, file), { force: true });
     for (const ask of action.askAgents ?? [])
       this.answers.push((await request.helpers?.ask(ask.agent, ask.question)) ?? "(no helpers)");
@@ -89,5 +95,13 @@ export class FakeAgent implements AgentRunner {
     if (action.return) return { ...base, kind: "return", ...action.return };
     if (action.submit) return { ...base, kind: "submit", output: action.submit };
     return { ...base, kind: "none", text: action.none ?? "" };
+  }
+}
+
+async function writeFiles(dir: string, files: Record<string, string> | undefined): Promise<void> {
+  for (const [file, content] of Object.entries(files ?? {})) {
+    const full = path.join(dir, file);
+    await mkdir(path.dirname(full), { recursive: true });
+    await writeFile(full, content);
   }
 }

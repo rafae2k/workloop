@@ -1,7 +1,7 @@
 // Pi extension: run workloop processes from a normal Pi conversation.
 // The chat agent picks a process and starts it; the engine runs in the background of this Pi
 // process, shows its steps above the input box, and posts into the conversation when it needs
-// you or finishes. You talk to the agent to redirect or stop the run; approvals happen in a
+// you or finishes. You talk to the agent to instruct or stop the run; approvals happen in a
 // dialog (or with /workloop-approve), never by the agent alone.
 import path from "node:path";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
@@ -195,15 +195,10 @@ export default function workloopExtension(pi: ExtensionAPI): void {
     name: "process_message",
     label: "Message the run",
     description:
-      "Pass the user's instruction to the running process. note: delivered at the next agent attempt. " +
-      "redirect: interrupt the agent working now and retry with the instruction. stop: pause the run. resume: continue a stopped run (user confirms).",
+      "Pass an instruction or finding to the running process. send: the agent working now gets it in its session and adjusts its work " +
+      "(nothing is thrown away); between agents it goes to the next one. stop: pause the run. resume: continue a stopped run (user confirms).",
     parameters: Type.Object({
-      mode: Type.Union([
-        Type.Literal("note"),
-        Type.Literal("redirect"),
-        Type.Literal("stop"),
-        Type.Literal("resume"),
-      ]),
+      mode: Type.Union([Type.Literal("send"), Type.Literal("stop"), Type.Literal("resume")]),
       message: Type.Optional(Type.String({ description: "The user's instruction, in their words" })),
       run: Type.Optional(Type.String()),
     }),

@@ -186,6 +186,9 @@ export async function availableModels(cwd: string, extensions: string[]): Promis
 export type HostProviders = (providerId: string) => Provider | undefined;
 
 /** One short line per tool call, e.g. "bash: pnpm vitest run x.test.ts" or "edit src/a.ts". */
+const LIVE_MESSAGE =
+  "[workloop] Message from the human while you work. Adjust the work you have done to it; undo only what it contradicts, and if you already submitted, submit again.";
+
 export function describeToolCall(tool: string, args: Record<string, unknown> | undefined, cwd = ""): string {
   const a = args ?? {};
   const detail =
@@ -368,6 +371,22 @@ export class PiAgent implements AgentRunner {
         }
         void log(event);
       });
+      // A message that reaches the agent after it submitted makes the result stale: it must submit again.
+      let liveSent = 0;
+      session.subscribe((event) => {
+        if (event.type === "message_start" && event.message.role === "user" && liveSent > 0) {
+          const content = event.message.content;
+          const body =
+            typeof content === "string" ? content : content.map((c) => ("text" in c ? c.text : "")).join("");
+          if (body.startsWith(LIVE_MESSAGE)) outcome = undefined;
+        }
+      });
+      request.liveMessages?.((text) => {
+        if (!session.isStreaming) return false;
+        liveSent += 1;
+        session.steer(`${LIVE_MESSAGE}\n${text}`).catch(() => undefined);
+        return true;
+      });
       const timer = setTimeout(() => void session.abort(), CALL_TIMEOUT_MS);
       const onAbort = () => void session.abort();
       if (request.signal?.aborted) return done({ kind: "interrupted" });
@@ -381,6 +400,7 @@ export class PiAgent implements AgentRunner {
             "You stopped without calling `submit`. Call `submit` now with the step output.",
           );
       } finally {
+        request.liveMessages?.(undefined);
         clearTimeout(timer);
         request.signal?.removeEventListener("abort", onAbort);
       }

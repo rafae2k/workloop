@@ -18,6 +18,11 @@ export interface AgentRequest {
   logFile: string;
   /** Aborting it stops the agent; the runner then returns { kind: "interrupted" }. */
   signal?: AbortSignal;
+  /**
+   * The runner hands over a way to put a human message into the agent's live session (undefined when
+   * the session ends); the function returns false when the session cannot take it.
+   */
+  liveMessages?: (deliver: ((text: string) => boolean) | undefined) => void;
   /** Called with a short line for each tool the agent starts (live progress). */
   onActivity?: (line: string) => void;
   /** Other agents this one may consult; `ask` resolves to the answer, or to why there is none. */

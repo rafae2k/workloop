@@ -163,7 +163,7 @@ tamper-proof. Approvals are recorded by channel, not authenticated. Details in
 - [How it works](docs/how-it-works.md): the run lifecycle, retries, backtracks and commits
 - [The process file](docs/process-file.md): every field
 - [Checks](docs/checks.md): writing checks that actually decide quality
-- [Talking to a run](docs/conversation.md): redirect, stop, approve, reject, parallel agents
+- [Talking to a run](docs/conversation.md): instruct, stop, approve, reject, parallel agents
 - [Certification](docs/certification.md): what a certificate proves, and what it does not
 - [FAQ](docs/faq.md): models, MCP, cost, the CLI, why YAML
 

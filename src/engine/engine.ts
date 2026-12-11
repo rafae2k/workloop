@@ -7,6 +7,7 @@ import { sha256 } from "../process/load.ts";
 import { shell, tail } from "../workspace/exec.ts";
 import {
   addWorktree,
+  changes,
   commitAll,
   commitsBetween,
   dirtyFiles,
@@ -45,9 +46,13 @@ export interface EngineDeps {
 export interface Run {
   state: RunState;
   store: RunStore;
-  /** Human messages sent while the run works; delivered to the next agent attempt. In memory only. */
+  /** Human messages no agent could take live; delivered to the next agent attempt. In memory only. */
   inbox?: string[];
-  /** Aborts the agent attempt in progress (used to redirect or stop a run). */
+  /** Human messages the working agent received in its live session, recorded when the attempt ends. */
+  delivered?: string[];
+  /** Hands a message to the step agent working now; false when it cannot take it. */
+  live?: (text: string) => boolean;
+  /** Aborts the agent attempt in progress (used to stop a run). */
   current?: AbortController;
   /** Set by a human to pause the run at the next safe point. */
   stopRequested?: boolean;
@@ -55,15 +60,35 @@ export interface Run {
   sideQueue?: Promise<void>;
 }
 
-/** Queue a human message for the run; with `interrupt`, the agent working now stops and retries with it. */
-export function sendToRun(run: Run, message: string, interrupt: boolean): void {
+/** The step agent working now gets the message in its session, keeping its work; otherwise the next attempt does. */
+export function sendToRun(run: Run, message: string): "live" | "queued" {
+  if (run.live?.(message)) {
+    (run.delivered ??= []).push(message);
+    return "live";
+  }
   (run.inbox ??= []).push(message);
-  if (interrupt) run.current?.abort();
+  return "queued";
 }
 
 export function requestStop(run: Run): void {
   run.stopRequested = true;
   run.current?.abort();
+}
+
+/**
+ * What a stopped attempt left in the worktree: saved as a patch, and told to the next attempt so it
+ * keeps what serves the task and removes the rest (it did not write those files itself).
+ */
+async function leftBehind(run: Run, logName: string, before: string): Promise<string | undefined> {
+  const { state, store } = run;
+  const after = await treeHash(state.worktree);
+  if (after === before) return undefined;
+  const files = await changes(state.worktree, before, after);
+  const file = path.join(store.dir, `stopped-${logName}.patch`);
+  await writeFile(file, await patch(state.worktree, before, after));
+  await store.event("left_behind", { files: files.length, patch: path.relative(store.dir, file) });
+  const list = files.map((f) => `${f.status} ${f.path}`).join("\n");
+  return `An earlier attempt was stopped before it finished and left these changes in the worktree (A added, M modified, D deleted):\n${list}\nKeep what serves the task; undo the rest, such as scratch files, debug code and half-done edits. Do not assume they are correct.`;
 }
 
 const MAX_MALFORMED = 3;
@@ -394,8 +419,13 @@ async function attempt(deps: EngineDeps, run: Run, proc: ProcessDef, u: Unit): P
   const feedback = state.feedback[u.key] ?? (u.itemId ? state.feedback[step.id] : undefined);
   const messages = run.inbox?.splice(0) ?? [];
   if (messages.length)
-    await store.event("human_message", { step: step.id, item: u.itemId, count: messages.length });
-  const humanNote = messages.length
+    await store.event("human_message", {
+      step: step.id,
+      item: u.itemId,
+      count: messages.length,
+      delivered: "queued",
+    });
+  let humanNote = messages.length
     ? `Message from the human while you work (follow it):\n${messages.join("\n")}`
     : undefined;
   const fullFeedback = [feedback, humanNote].filter(Boolean).join("\n\n") || undefined;
@@ -435,8 +465,24 @@ async function attempt(deps: EngineDeps, run: Run, proc: ProcessDef, u: Unit): P
     logFile: store.agentLog(logName),
     signal: run.current.signal,
     onActivity: deps.onActivity ? (line) => deps.onActivity?.(u.key, line) : undefined,
+    liveMessages: (deliver) => {
+      run.live = deliver;
+    },
   });
   run.current = undefined;
+  run.live = undefined;
+  const live = run.delivered?.splice(0) ?? [];
+  if (live.length) {
+    await store.event("human_message", {
+      step: step.id,
+      item: u.itemId,
+      count: live.length,
+      delivered: "live",
+    });
+    humanNote = [humanNote, `Message from the human while you worked (follow it):\n${live.join("\n")}`]
+      .filter(Boolean)
+      .join("\n\n");
+  }
   if (headBefore && (await revParse(state.worktree, "HEAD")) !== headBefore) {
     // The agent moved the branch itself (e.g. its own `git commit`). Undo the history, keep the files:
     // the work is committed by workloop after the checks, like any other.
@@ -464,10 +510,12 @@ async function attempt(deps: EngineDeps, run: Run, proc: ProcessDef, u: Unit): P
   });
 
   if (result.kind === "interrupted") {
-    // A human redirected or stopped the run: the attempt does not count, and the human's
-    // messages stay part of this unit's feedback for the retry.
+    // A human stopped the run: the attempt does not count, and the human's messages stay part of
+    // this unit's feedback for the retry.
     unit.attempts -= 1;
-    if (humanNote) state.feedback[u.key] = fullFeedback ?? humanNote;
+    const left = step.readOnly ? undefined : await leftBehind(run, logName, tree);
+    const kept = [feedback, humanNote, left].filter(Boolean).join("\n\n");
+    if (kept) state.feedback[u.key] = kept;
     await store.event("interrupted", { step: step.id, item: u.itemId });
     if (step.readOnly) await restoreTree(state.worktree, tree);
     return;

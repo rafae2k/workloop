@@ -23,15 +23,22 @@ The steps show above the input box, with the current agent and its last action:
   2 agent calls · 15s
 ```
 
-| You say                                        | What happens                                                  |
-| ---------------------------------------------- | ------------------------------------------------------------- |
-| _"how is it going?"_                           | The agent reads the run's status                              |
-| _"note for the builder: use the price helper"_ | Delivered at the agent's next attempt                         |
-| _"interrupt it: the test must use priceCents"_ | The current agent stops now and retries with your instruction |
-| _"stop the run"_                               | Interrupts the current agent and pauses the run               |
-| _"continue"_                                   | Resumes, after you confirm in a dialog                        |
+| You say                          | What happens                                                               |
+| -------------------------------- | -------------------------------------------------------------------------- |
+| _"how is it going?"_             | The agent reads the run's status                                           |
+| _"the test must use priceCents"_ | The agent working now gets it in its session and adjusts, keeping its work |
+| _"stop the run"_                 | Interrupts the current agent and pauses the run                            |
+| _"continue"_                     | Resumes, after you confirm in a dialog                                     |
 
-Each instruction is logged as an event of the run, and its text is in the receiving agent's session log.
+An instruction reaches the working agent after the tool it is running, before its next step; nothing is
+thrown away. If it arrives after the agent submitted, the agent submits again. Between agents, the next
+one gets it.
+
+When you stop a step that writes files, what the attempt changed is saved as `stopped-<attempt>.patch` in
+the run folder and stays in the worktree. On resume, the next attempt gets the list of those files and
+keeps only what serves the task.
+
+Each instruction is logged as an event of the run (`delivered: live` or `queued`), and its text is in the receiving agent's session log.
 
 ## Decisions
 
