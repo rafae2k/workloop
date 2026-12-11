@@ -16,11 +16,11 @@ for the rest of the session, run `/workloop-direct` (`/workloop-direct off` to u
 The steps show above the input box, with the current agent and its last action:
 
 ```text
-workloop · bugfix · RUNNING · 2 agent call(s) · 15s · 0 backtrack(s)
-  ✓ reproduce
-  ▸ fix  builder
-      fix · bash: npm test
-  · review
+────────────────────────────────────────────
+▸ bugfix · fix · builder
+  ✓ reproduce  ▸ fix  · review
+  fix · bash npm test
+  2 agent calls · 15s
 ```
 
 | You say                                        | What happens                                                  |
@@ -36,20 +36,24 @@ Each instruction is logged as an event of the run, and its text is in the receiv
 ## Decisions
 
 When a step needs you, the agent explains in a few lines what you are deciding, with the parts of the
-step's output and diff that matter. It offers the choices: approve the result, or send it back with an
-instruction. Your answer becomes a decision only after you confirm it in a dialog in your terminal:
+step's output and diff that matter. Then the choices open in your terminal:
 
 ```text
-Approve "review" and continue?
-→ Yes
-  No
+plan · waiting for your approval
+→ Approve and continue to tests
+  Send back with an instruction
+  Something else (write in the chat)
 ```
+
+Picking one is the decision; "Send back" asks for the instruction. "Something else" (or Esc) closes the
+choices and you talk it through; when you say what you want in the chat, it becomes a decision only after
+you confirm it in a dialog.
 
 The agent cannot approve on its own, and an agent inside the process cannot approve anything. You can
 also decide directly: `/workloop-approve`, or `/workloop-reject <why> [--to step]`.
 
 An agent inside the process may ask you a question instead of guessing. The run pauses and your Pi agent
-relays it; your answer goes back through the same dialog.
+relays it; the choices offer "Answer the question".
 
 ## When it finishes
 

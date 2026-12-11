@@ -29,6 +29,9 @@ export interface ConversationUi {
   post(text: string, wake: boolean): void;
   /** A dialog only the human can answer. Returns false when declined or unavailable. */
   confirm(title: string, message: string): Promise<boolean>;
+  /** Undefined when the user dismisses it. */
+  select(title: string, options: string[]): Promise<string | undefined>;
+  input(title: string, placeholder?: string): Promise<string | undefined>;
   readonly interactive: boolean;
 }
 
@@ -187,6 +190,38 @@ export class ProcessController {
     const body = decision === "approve" ? (message ?? "") : (message as string);
     if (!(await ui.confirm(title, body))) return "The user did not confirm; nothing changed.";
     return this.applyDecision(entry, decision, message, to);
+  }
+
+  /** Shows the choices for the paused run; picking one is the human's decision, so no second dialog. */
+  async choose(runId?: string): Promise<string> {
+    const entry = await this.entry(runId);
+    const { state } = entry.run;
+    const pause = state.pause;
+    if (state.status !== "paused" || !pause || pause.kind === "stopped")
+      return `Run ${state.runId} is not waiting for a decision (status ${state.status}).`;
+    const ui = this.options.ui();
+    if (!ui?.interactive)
+      return "Choices need the interactive UI; ask the user to type /workloop-approve or /workloop-reject.";
+    const steps = entry.deps.config.processes[state.processName]?.steps ?? [];
+    const next = steps[steps.findIndex((s) => s.id === pause.step) + 1]?.id;
+    const approve = next ? `Approve and continue to ${next}` : "Approve and finish";
+    const sendBack = "Send back with an instruction";
+    const answer = "Answer the question";
+    const other = "Something else (write in the chat)";
+    const options = pause.kind === "approval" ? [approve, sendBack, other] : [answer, other];
+    const title =
+      pause.kind === "approval"
+        ? `${pause.step} · waiting for your approval`
+        : `${pause.step} · the agent asks: ${pause.question}`;
+    const picked = await ui.select(title, options);
+    if (picked === approve) return this.applyDecision(entry, "approve");
+    if (picked === sendBack || picked === answer) {
+      const text = (
+        await ui.input(picked === answer ? "Your answer" : `Instruction for ${pause.step}`)
+      )?.trim();
+      if (text) return this.applyDecision(entry, picked === answer ? "answer" : "reject", text);
+    }
+    return "The user wants to write in the chat first. Wait for their message; when they decide, call process_decide again.";
   }
 
   /** For slash commands typed by the human: no dialog needed. */
@@ -378,8 +413,7 @@ export class ProcessController {
     }
     const proc = entry.deps.config.processes[entry.run.state.processName];
     ui.widget(renderRun(entry.run.state, proc, entry.activity));
-    const step = proc?.steps[entry.run.state.cursor.step]?.id ?? "";
-    ui.status(`workloop: ${entry.run.state.status === "paused" ? `waiting for you (${step})` : step}`);
+    ui.status(undefined);
   }
 
   private async entry(runId?: string): Promise<Entry> {
@@ -423,7 +457,7 @@ export function describeConfig(config: Config, runs: RunState[]): string {
     "How to work:",
     "- When the user asks for work that fits a process, pick the process, say which one in one line, and call process_start with the task in the user's words plus the context they gave. Do not do that work yourself: file changes from this conversation are blocked unless the user runs /workloop-direct.",
     "- While a run works, keep talking. Show progress with process_status when asked. Pass the user's instructions to the running agents with process_message: mode note (next attempt), redirect (interrupt the agent now and retry with it), stop (pause), resume.",
-    "- A [workloop] message is hidden from the user and already holds the step output and the diff: do not call process_status for it. When it says a run paused, explain in a few short lines what the user must decide (show the key parts of the step output), then wait for the user. Offer the choices as distinct options ('approve the result' or 'send it back with this instruction'); if the user's reply could mean either, ask again instead of guessing. Call process_decide with what they said; they confirm in a dialog. Never decide or approve for the user.",
+    "- A [workloop] message is hidden from the user and already holds the step output and the diff: do not call process_status for it. When it says a run paused, explain in a few short lines what the user must decide (show the key parts of the step output), then call process_decide without a decision: it shows the user the choices. Do not list the choices yourself. If the user picks writing in the chat, talk it through; when their message says what they want, call process_decide with it (they confirm in a dialog), and if it could mean either approve or send back, call process_decide without a decision again. Never decide or approve for the user.",
     "- When a run finishes, summarize what changed and the checks in a few lines, and offer process_apply.",
     "- If no process fits, say so, then either do it directly or offer to add a process (skill: workloop).",
     active.length
@@ -432,38 +466,51 @@ export function describeConfig(config: Config, runs: RunState[]): string {
   ].join("\n");
 }
 
+/** First line: what the run needs now; then the steps on one line; the counters always come last. */
 export function renderRun(state: RunState, proc: ProcessDef | undefined, activity: string): string[] {
+  const steps = proc?.steps ?? [];
+  const current = state.status === "done" ? undefined : steps[state.cursor.step];
+  const at = current?.id ?? "";
+  const icon = { running: "▸", paused: "⏸", blocked: "✗", done: "✓" }[state.status] ?? "·";
+  const headline =
+    state.status === "paused"
+      ? state.pause?.kind === "approval"
+        ? `waiting for your approval in ${at}`
+        : state.pause?.kind === "question"
+          ? `the agent in ${at} asks you a question`
+          : `stopped by you before ${at}`
+      : state.status === "blocked"
+        ? `blocked in ${at}`
+        : state.status === "done"
+          ? "done"
+          : `${at} · ${current?.agent ?? ""}`;
   const fake = state.agentKind === "fake" ? " [FAKE AGENT]" : "";
-  const minutes = Math.round(state.usage.activeMs / 1000);
-  const lines = [
-    `workloop · ${state.processName} · ${state.status.toUpperCase()}${fake} · ${state.usage.agentCalls} agent call(s) · ${minutes}s · ${state.backtracks} backtrack(s)`,
-  ];
-  for (const [i, step] of (proc?.steps ?? []).entries()) {
+  const lines = [`${icon} ${state.processName} · ${headline}${fake}`];
+  const row = steps.map((step) => {
     const rec = state.steps[step.id];
-    const current = i === state.cursor.step && state.status !== "done";
-    let icon = rec?.status === "done" ? "✓" : rec?.status === "stale" ? "↺" : "·";
-    let detail = "";
-    if (current) {
-      icon = state.status === "paused" ? "⏸" : state.status === "blocked" ? "✗" : "▸";
-      if (state.status === "paused")
-        detail =
-          state.pause?.kind === "approval"
-            ? "waiting for your approval"
-            : state.pause?.kind === "question"
-              ? "agent asks you a question"
-              : "stopped by you";
-      else if (state.status === "blocked") detail = "blocked";
-      else detail = step.agent;
-    }
-    if (step.forEach) {
-      const items = Object.entries(rec?.items ?? {});
-      const done = items.filter(([, r]) => r.status === "done").length;
-      if (items.length) detail = `${done} task(s) done${detail ? ` · ${detail}` : ""}`;
-    }
-    lines.push(`  ${icon} ${step.id}${detail ? `  ${detail}` : ""}`);
-    if (current && state.status === "running" && activity) lines.push(`      ${activity.slice(0, 110)}`);
-  }
+    const mark = step === current ? icon : rec?.status === "done" ? "✓" : rec?.status === "stale" ? "↺" : "·";
+    const items = Object.values(rec?.items ?? {});
+    const progress =
+      step.forEach && items.length
+        ? ` ${items.filter((r) => r.status === "done").length}/${items.length}`
+        : "";
+    return `${mark} ${step.id}${progress}`;
+  });
+  lines.push(`  ${row.join("  ")}`);
+  if (state.status === "running" && activity) lines.push(`  ${activity.slice(0, 110)}`);
+  const calls = state.usage.agentCalls;
+  const backtracks = state.backtracks
+    ? ` · ${state.backtracks} backtrack${state.backtracks === 1 ? "" : "s"}`
+    : "";
+  lines.push(
+    `  ${calls} agent call${calls === 1 ? "" : "s"} · ${duration(state.usage.activeMs)}${backtracks}`,
+  );
   return lines;
+}
+
+function duration(ms: number): string {
+  const seconds = Math.round(ms / 1000);
+  return seconds < 60 ? `${seconds}s` : `${Math.round(seconds / 60)} min`;
 }
 
 function pauseText(state: RunState, proc: ProcessDef | undefined): string {

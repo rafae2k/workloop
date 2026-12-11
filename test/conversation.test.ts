@@ -21,6 +21,17 @@ class FakeUi implements ConversationUi {
     this.confirms.push(title);
     return this.confirmAnswer;
   }
+  picks: (string | undefined)[] = [];
+  inputs: (string | undefined)[] = [];
+  selects: { title: string; options: string[] }[] = [];
+  async select(title: string, options: string[]) {
+    this.selects.push({ title, options });
+    const pick = this.picks.shift();
+    return pick === undefined ? undefined : options.find((o) => o.startsWith(pick));
+  }
+  async input() {
+    return this.inputs.shift();
+  }
   lastWidget(): string {
     return (this.widgets.filter(Boolean).at(-1) ?? []).join("\n");
   }
@@ -65,10 +76,10 @@ describe("conversation: a chat session drives processes", () => {
     );
     assert.match(
       ui.lastWidget(),
-      /✓ research\n {2}⏸ design {2}waiting for your approval\n {2}· build\n {2}· review/,
+      /^⏸ dev · waiting for your approval in design.*\n {2}✓ research {2}⏸ design {2}· build {2}· review\n {2}\d+ agent calls? · \d+s$/,
     );
     assert.ok(
-      ui.widgets.every((w) => !/▸ design[^\n]*\n\s+research ·/.test((w ?? []).join("\n"))),
+      ui.widgets.every((w) => !/▸ dev · design[^\n]*\n[^\n]*\n {2}research ·/.test((w ?? []).join("\n"))),
       "the previous step's activity is not shown under the next step",
     );
   });
@@ -100,6 +111,35 @@ describe("conversation: a chat session drives processes", () => {
       /DONE[\s\S]*✓ followed the process[\s\S]*NOT CERTIFIED[\s\S]*final\.patch[\s\S]*```diff[\s\S]*\+  return a \+ b;/,
     );
     assert.deepEqual(ui.confirms, ['Approve "design" and continue?', 'Approve "design" and continue?']);
+  });
+
+  test("the choices dialog applies the user's pick without a second dialog; writing in the chat changes nothing", async () => {
+    const { controller, ui, agent } = await setup(happyScript());
+    await controller.start("Make sum() add.");
+    await controller.settled();
+    ui.picks.push("Something");
+    assert.match(await controller.choose(), /write in the chat first/);
+    assert.deepEqual(ui.selects[0]?.options, [
+      "Approve and continue to build",
+      "Send back with an instruction",
+      "Something else (write in the chat)",
+    ]);
+    ui.picks.push("Send back");
+    ui.inputs.push("  ");
+    assert.match(await controller.choose(), /write in the chat first/, "an empty instruction sends nothing");
+    assert.equal((await controller.settled()).pause?.step, "design");
+    ui.picks.push("Approve");
+    assert.match(await controller.choose(), /Approved "design"/);
+    assert.equal((await controller.settled()).pause?.step, "review");
+    ui.picks.push("Send back");
+    ui.inputs.push("Also handle strings");
+    await controller.choose();
+    await controller.settled();
+    assert.match(
+      agent.calls.at(-1)?.prompt ?? "",
+      /A human rejected the result of "review":\nAlso handle strings/,
+    );
+    assert.deepEqual(ui.confirms, []);
   });
 
   test("reject sends the run back with the user's words", async () => {
@@ -155,7 +195,7 @@ describe("conversation: a chat session drives processes", () => {
     const stopped = await controller.settled();
     assert.equal(stopped.pause?.kind, "stopped");
     assert.match(ui.posts.at(-1)?.text ?? "", /Stopped by the user before "research"/);
-    assert.match(ui.lastWidget(), /⏸ research {2}stopped by you/);
+    assert.match(ui.lastWidget(), /⏸ dev · stopped by you before research/);
     assert.match(await controller.message("Use the README too", "resume"), /Resumed/);
     const after = await controller.settled();
     assert.equal(after.pause?.step, "design");

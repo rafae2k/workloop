@@ -5,7 +5,7 @@
 // dialog (or with /workloop-approve), never by the agent alone.
 import path from "node:path";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
-import { Text } from "@earendil-works/pi-tui";
+import { Text, truncateToWidth } from "@earendil-works/pi-tui";
 import { Type } from "typebox";
 import { guardToolCall } from "./agents/guard.ts";
 import { availableModels, PiAgent } from "./agents/pi.ts";
@@ -217,10 +217,13 @@ export default function workloopExtension(pi: ExtensionAPI): void {
     name: "process_decide",
     label: "Decide",
     description:
-      "Record the user's decision on a paused run: approve, reject (send back with their instruction, optionally to an earlier step), " +
-      "or answer the agent's question. The user confirms in a dialog. Only call after the user said what they want.",
+      "Without a decision: show the user the choices for a paused run (approve, send back with an instruction, answer, or write in the chat) and apply what they pick. " +
+      "With a decision: record what the user said in the chat: approve, reject (send back with their instruction, optionally to an earlier step), " +
+      "or answer the agent's question; the user confirms in a dialog. Never pass a decision the user did not state.",
     parameters: Type.Object({
-      decision: Type.Union([Type.Literal("approve"), Type.Literal("reject"), Type.Literal("answer")]),
+      decision: Type.Optional(
+        Type.Union([Type.Literal("approve"), Type.Literal("reject"), Type.Literal("answer")]),
+      ),
       message: Type.Optional(Type.String({ description: "For reject/answer: what the user said" })),
       to: Type.Optional(
         Type.String({ description: "For reject: step to go back to (default: the paused step)" }),
@@ -228,7 +231,12 @@ export default function workloopExtension(pi: ExtensionAPI): void {
       run: Type.Optional(Type.String()),
     }),
     async execute(_id, params, _signal, _update, c) {
-      return safe(() => remember(c).decide(params.decision, params.message, params.to, params.run));
+      const { decision } = params;
+      return safe(() =>
+        decision
+          ? remember(c).decide(decision, params.message, params.to, params.run)
+          : remember(c).choose(params.run),
+      );
     },
   });
 
@@ -332,7 +340,19 @@ export function changesFiles(tool: string, input: Record<string, unknown>): bool
 function uiFor(pi: ExtensionAPI, ctx: ExtensionContext): ConversationUi {
   return {
     interactive: ctx.hasUI,
-    widget: (lines) => ctx.ui.setWidget("workloop", lines),
+    widget: (lines) => {
+      if (!lines) return ctx.ui.setWidget("workloop", undefined);
+      ctx.ui.setWidget("workloop", (_tui, theme) => ({
+        invalidate() {},
+        render: (width: number) =>
+          [
+            theme.fg("borderMuted", "─".repeat(width)),
+            theme.bold(lines[0] ?? ""),
+            ...lines.slice(1, -1),
+            theme.fg("dim", lines.at(-1) ?? ""),
+          ].map((l) => truncateToWidth(l, width)),
+      }));
+    },
     status: (t) => ctx.ui.setStatus("workloop", t),
     post: (body, wake) =>
       pi.sendMessage(
@@ -341,5 +361,8 @@ function uiFor(pi: ExtensionAPI, ctx: ExtensionContext): ConversationUi {
         { triggerTurn: wake, deliverAs: "followUp" },
       ),
     confirm: (title, message) => (ctx.hasUI ? ctx.ui.confirm(title, message) : Promise.resolve(false)),
+    select: (title, options) => (ctx.hasUI ? ctx.ui.select(title, options) : Promise.resolve(undefined)),
+    input: (title, placeholder) =>
+      ctx.hasUI ? ctx.ui.input(title, placeholder) : Promise.resolve(undefined),
   };
 }

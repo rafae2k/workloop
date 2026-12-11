@@ -186,19 +186,20 @@ export async function availableModels(cwd: string, extensions: string[]): Promis
 export type HostProviders = (providerId: string) => Provider | undefined;
 
 /** One short line per tool call, e.g. "bash: pnpm vitest run x.test.ts" or "edit src/a.ts". */
-export function describeToolCall(tool: string, args: Record<string, unknown> | undefined): string {
+export function describeToolCall(tool: string, args: Record<string, unknown> | undefined, cwd = ""): string {
   const a = args ?? {};
   const detail =
     typeof a.command === "string"
       ? a.command
       : typeof a.path === "string"
-        ? a.path
+        ? a.path.split("/").filter(Boolean).slice(-2).join("/")
         : typeof a.pattern === "string"
           ? a.pattern
           : tool === "submit"
             ? "output"
             : "";
-  return `${tool}${detail ? `: ${detail.replace(/\s+/g, " ").slice(0, 100)}` : ""}`;
+  const flat = (cwd ? detail.replaceAll(`${cwd}/`, "").replaceAll(cwd, ".") : detail).replace(/\s+/g, " ");
+  return `${tool}${flat ? ` ${flat.length > 60 ? `${flat.slice(0, 59)}…` : flat}` : ""}`;
 }
 
 export class PiAgent implements AgentRunner {
@@ -362,7 +363,7 @@ export class PiAgent implements AgentRunner {
         }
         if (event.type === "tool_execution_start" && request.onActivity) {
           request.onActivity(
-            describeToolCall(event.toolName, event.args as Record<string, unknown> | undefined),
+            describeToolCall(event.toolName, event.args as Record<string, unknown> | undefined, request.cwd),
           );
         }
         void log(event);

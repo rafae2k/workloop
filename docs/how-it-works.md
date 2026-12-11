@@ -55,7 +55,7 @@ sequenceDiagram
    `commit` message. The repository's own git hooks run. If a hook rejects the commit, its output becomes
    feedback. If a hook rewrites files, the commit is undone and the new content is checked again.
 8. **Approval.** A step with `approval: true` pauses the run. Your Pi agent explains what you are
-   deciding; you approve or send it back, and confirm in a dialog.
+   deciding, then shows you the choices: approve, send back with an instruction, or write in the chat.
 9. **Finish.** Every pass-expected check runs again on the final tree. Then workloop writes
    `final.patch`, removes the worktree and leaves the branch for you to merge, open a PR from, or delete.
    Nothing is pushed.
