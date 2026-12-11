@@ -24,7 +24,7 @@ pi
 > cartTotal returns NaN when an item has no qty. No qty means 1. Fix it.
 ```
 
-About a minute later the run pauses at the review. Say _"approve it"_ and confirm the dialog. The fix is
+About a minute later the run pauses at the review. Pick _"Approve and finish"_ in the choices. The fix is
 then one commit on `workloop/<run>`:
 
 ```bash

@@ -29,7 +29,7 @@ sequenceDiagram
   end
   Engine-->>Chat: paused for approval (output + diff)
   Chat-->>You: what you are deciding, in a few lines
-  You->>Engine: approve, in a dialog
+  You->>Engine: approve, from the choices
   Engine->>Git: final checks on the finished tree
   Engine-->>Chat: done, certified, branch name
 ```

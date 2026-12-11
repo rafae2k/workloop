@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <img src="docs/assets/demo.gif" alt="A bugfix run in a Pi conversation: the steps update live, the run pauses for approval, the user confirms in a dialog, and the run finishes certified on its own branch" width="900">
+  <img src="docs/assets/demo.gif" alt="A bugfix run in a Pi conversation: the steps update live, the run pauses for approval, the user approves in the terminal, and the run finishes certified on its own branch" width="900">
   <br>
   <sub>A real run with <code>openai-codex/gpt-6.2-sol</code> on <a href="examples/js-bugfix">examples/js-bugfix</a>. Time spent waiting for the model is cut.</sub>
 </p>
@@ -56,15 +56,16 @@ first, see [examples/js-bugfix](examples/js-bugfix).
 
 ## What you see
 
-|                                                                                 |                                                                                     |
-| ------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------- |
-| ![Steps update live above the input box](docs/assets/running.png)               | ![The run pauses and the agent explains the decision](docs/assets/paused.png)       |
-| **Live steps.** The current agent and its last action, above the input box.     | **Pauses explained.** The agent summarizes what you are deciding, in plain words.   |
-| ![Approval is a dialog only you can confirm](docs/assets/approve-dialog.png)    | ![The result: one commit on its own branch, main untouched](docs/assets/branch.png) |
-| **You approve, not the agent.** Decisions go through a dialog in your terminal. | **One commit per verified task**, on `workloop/<run>`. Your `main` is untouched.    |
+|                                                                             |                                                                                     |
+| --------------------------------------------------------------------------- | ----------------------------------------------------------------------------------- |
+| ![Steps update live above the input box](docs/assets/running.png)           | ![The run pauses and the agent explains the decision](docs/assets/paused.png)       |
+| **Live steps.** The current agent and its last action, above the input box. | **Pauses explained.** The agent summarizes what you are deciding, in plain words.   |
+| ![Approval is a choice only you can make](docs/assets/approve-dialog.png)   | ![The result: one commit on its own branch, main untouched](docs/assets/branch.png) |
+| **You approve, not the agent.** The choices open in your terminal.          | **One commit per verified task**, on `workloop/<run>`. Your `main` is untouched.    |
 
-While a run works you keep talking: _"stop"_, _"interrupt it: use the existing price helper"_,
-_"continue"_, _"send it back to design, the scope is too big"_. See [docs/conversation.md](docs/conversation.md).
+While a run works you keep talking: _"use the existing price helper"_ reaches the agent working now
+without restarting it; _"stop"_ and _"continue"_ pause and resume, and the agent cleans up what a stopped
+attempt left behind. See [docs/conversation.md](docs/conversation.md).
 
 ## How it works
 
